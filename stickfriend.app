@@ -88,98 +88,152 @@ app.on("window-all-closed", () => {
 });
 
 import Cocoa
+import AVFoundation
 
-// MARK: - STICK FRIEND SETTINGS
+// ========================================
+// STICK FRIEND 2.0
+// Mac Desktop Companion
+// Minimum target: macOS 10.15
+// ========================================
 
 enum BrainMode: String, CaseIterable {
-    case noBrain = "No Brain"
+    case none = "No Brain"
     case regular = "Regular"
-    case smart = "Smart (local)"
+    case smart = "Smart (Local)"
 }
 
 enum Personality: String, CaseIterable {
     case friendly = "Friendly"
-    case evil = "Evil (playful rival)"
+    case evil = "Evil (Playful)"
 }
 
 enum TextStyle: String, CaseIterable {
-    case sentence = "Sentence case"
-    case title = "Title Case"
-    case uppercase = "ALL CAPS"
-    case lowercase = "lowercase"
+    case sentence = "Sentence Case"
+    case title = "Every Word Capitalized"
+    case upper = "ALL CAPS"
+    case lower = "lowercase"
 }
 
-struct BuddyState {
-    var name = "Victim"
-    var mainColor = NSColor.black
-    var powerColor = NSColor.systemOrange
-    var outlineColor = NSColor.systemYellow
-
-    var brain = BrainMode.regular
-    var personality = Personality.friendly
-    var textStyle = TextStyle.sentence
-
-    var powers: Set<String> = []
-    var speechEnabled = false
-    var paused = false
-    var facingLeft = false
-
-    var bubbleText = "Hi! I'm Victim."
-    var bubbleExpiry = Date().addingTimeInterval(7)
-
-    var walkingPhase: CGFloat = 0
-    var lookX: CGFloat = 0
-}
-
-// MARK: - COLOR SUPPORT
+// ========================================
+// COLOR UTILITIES
+// ========================================
 
 extension NSColor {
-    convenience init?(hex: String) {
-        let clean = hex
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "#", with: "")
+
+    func hexValue() -> String {
+        let color = usingColorSpace(.deviceRGB) ?? .black
+
+        return String(
+            format: "#%02X%02X%02X",
+            Int(color.redComponent * 255),
+            Int(color.greenComponent * 255),
+            Int(color.blueComponent * 255)
+        )
+    }
+
+    static func fromHex(_ hex: String) -> NSColor? {
+        let clean = hex.replacingOccurrences(
+            of: "#",
+            with: ""
+        )
 
         guard clean.count == 6,
               let value = UInt64(clean, radix: 16) else {
             return nil
         }
 
-        self.init(
+        return NSColor(
             calibratedRed: CGFloat((value >> 16) & 255) / 255,
             green: CGFloat((value >> 8) & 255) / 255,
             blue: CGFloat(value & 255) / 255,
             alpha: 1
         )
     }
-
-    func toHex() -> String {
-        guard let rgb = usingColorSpace(.deviceRGB) else {
-            return "#000000"
-        }
-
-        return String(
-            format: "#%02X%02X%02X",
-            Int(rgb.redComponent * 255),
-            Int(rgb.greenComponent * 255),
-            Int(rgb.blueComponent * 255)
-        )
-    }
 }
 
-// MARK: - APPLICATION
+// ========================================
+// APPLICATION CONTROLLER
+// ========================================
 
-@main
+@NSApplicationMain
 class AppDelegate: NSObject, NSApplicationDelegate {
 
-    private var buddy: BuddyController!
+    var panel: NSPanel!
+    var figureView: StickFigureView!
+    var timer: Timer?
+
+    var characterName = "Victim"
+
+    var mainColor = NSColor.black
+    var powerColor = NSColor.orange
+    var outlineColor = NSColor.yellow
+
+    var brain = BrainMode.regular
+    var personality = Personality.friendly
+    var textStyle = TextStyle.sentence
+
+    var powers = Set<String>()
+
+    var voiceEnabled = false
+    var paused = false
+    var facingLeft = false
+
+    var bubble = "Hi! I'm Victim."
+    var bubbleExpiry = Date().addingTimeInterval(7)
+
+    var walkingPhase: CGFloat = 0
+    var eyeDirection: CGFloat = 0
+
+    var velocity = CGPoint(x: 65, y: 0)
+
+    var previousTime = Date()
+    var nextRandomMove = Date().addingTimeInterval(3)
+
+    let synthesizer = AVSpeechSynthesizer()
+
+    // ====================================
+    // START APPLICATION
+    // ====================================
 
     func applicationDidFinishLaunching(
         _ notification: Notification
     ) {
         NSApp.setActivationPolicy(.regular)
 
-        buddy = BuddyController()
-        buddy.start()
+        loadSettings()
+
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+
+        let compatible =
+            os.majorVersion > 10 ||
+            (os.majorVersion == 10 && os.minorVersion > 15) ||
+            (os.majorVersion == 10 &&
+             os.minorVersion == 15 &&
+             os.patchVersion >= 8)
+
+        if !compatible {
+            showError(
+                "STICK FRIEND requires macOS 10.15.8 or newer."
+            )
+            NSApp.terminate(nil)
+            return
+        }
+
+        createCharacter()
+
+        setBubble("Hi! I'm \(characterName).", duration: 8)
+
+        timer = Timer.scheduledTimer(
+            timeInterval: 1.0 / 30.0,
+            target: self,
+            selector: #selector(updateCharacter),
+            userInfo: nil,
+            repeats: true
+        )
+
+        if let timer = timer {
+            RunLoop.main.add(timer, forMode: .common)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(
@@ -187,305 +241,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     ) -> Bool {
         return false
     }
-}
 
-// MARK: - STICK FIGURE VIEW
-
-class BuddyView: NSView {
-
-    weak var controller: BuddyController?
-
-    override var isFlipped: Bool {
-        return true
+    func showError(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = "STICK FRIEND"
+        alert.informativeText = text
+        alert.runModal()
     }
 
-    override func mouseDown(with event: NSEvent) {
-        guard let controller = controller else { return }
+    // ====================================
+    // CREATE DESKTOP CHARACTER
+    // ====================================
 
-        if event.clickCount > 1 {
-            controller.flipDirection()
-        } else {
-            controller.reactToClick()
-        }
-    }
+    func createCharacter() {
 
-    override func rightMouseDown(with event: NSEvent) {
-        controller?.showContextMenu(event: event, view: self)
-    }
+        let size = CGSize(width: 170, height: 250)
 
-    private func drawLine(
-        _ start: CGPoint,
-        _ end: CGPoint,
-        color: NSColor,
-        width: CGFloat
-    ) {
-        let path = NSBezierPath()
-        path.lineWidth = width
-        path.lineCapStyle = .round
-        path.move(to: start)
-        path.line(to: end)
-
-        color.setStroke()
-        path.stroke()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
-        guard let controller = controller else { return }
-
-        let state = controller.state
-        let color = state.mainColor
-
-        let centerX: CGFloat = bounds.midX
-        let phase = state.walkingPhase
-
-        let swing = sin(phase) * 8
-        let oppositeSwing = sin(phase + .pi) * 8
-
-        // POWER EFFECTS
-
-        if state.powers.contains("Glow") {
-            let glow = NSBezierPath(
-                ovalIn: NSRect(
-                    x: centerX - 56,
-                    y: 49,
-                    width: 112,
-                    height: 112
-                )
-            )
-
-            state.powerColor
-                .withAlphaComponent(0.25)
-                .setFill()
-
-            glow.fill()
-        }
-
-        if state.powers.contains("Shield") {
-            let shield = NSBezierPath(
-                ovalIn: NSRect(
-                    x: centerX - 66,
-                    y: 40,
-                    width: 132,
-                    height: 164
-                )
-            )
-
-            shield.lineWidth = 3
-            state.outlineColor.setStroke()
-            shield.stroke()
-        }
-
-        if state.powers.contains("Sparkles") {
-            let sparkle = NSAttributedString(
-                string: "✦      ✧",
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 22),
-                    .foregroundColor: state.powerColor
-                ]
-            )
-
-            sparkle.draw(
-                at: CGPoint(x: centerX - 44, y: 35)
-            )
-        }
-
-        // CHARACTER HEAD: HOLLOW RING
-
-        let head = NSBezierPath(
-            ovalIn: NSRect(
-                x: centerX - 21,
-                y: 43,
-                width: 42,
-                height: 42
-            )
-        )
-
-        head.lineWidth = 6
-        color.setStroke()
-        head.stroke()
-
-        // EYES FOLLOW THE POINTER
-
-        let look = state.lookX
-
-        for eyeX in [-7.0, 7.0] {
-            let eye = NSBezierPath(
-                ovalIn: NSRect(
-                    x: centerX + eyeX + look - 2,
-                    y: 59,
-                    width: 4,
-                    height: 4
-                )
-            )
-
-            color.setFill()
-            eye.fill()
-        }
-
-        // BODY
-
-        drawLine(
-            CGPoint(x: centerX, y: 85),
-            CGPoint(x: centerX, y: 158),
-            color: color,
-            width: 7
-        )
-
-        // ARMS
-
-        let wave = state.powers.contains("Wave")
-
-        let rightHandY: CGFloat =
-            wave ? 66 : 126 + swing
-
-        drawLine(
-            CGPoint(x: centerX, y: 103),
-            CGPoint(x: centerX - 28, y: 125 - swing),
-            color: color,
-            width: 6
-        )
-
-        drawLine(
-            CGPoint(x: centerX, y: 103),
-            CGPoint(x: centerX + 29, y: rightHandY),
-            color: color,
-            width: 6
-        )
-
-        // LEGS
-
-        drawLine(
-            CGPoint(x: centerX, y: 158),
-            CGPoint(x: centerX - 26 + swing, y: 210),
-            color: color,
-            width: 6
-        )
-
-        drawLine(
-            CGPoint(x: centerX, y: 158),
-            CGPoint(x: centerX + 27 + oppositeSwing, y: 210),
-            color: color,
-            width: 6
-        )
-
-        // POWER JUMP EFFECT
-
-        if state.powers.contains("Jump") {
-            let jumpText = NSAttributedString(
-                string: "↑",
-                attributes: [
-                    .font: NSFont.boldSystemFont(ofSize: 20),
-                    .foregroundColor: state.powerColor
-                ]
-            )
-
-            jumpText.draw(
-                at: CGPoint(x: centerX + 36, y: 145)
-            )
-        }
-
-        // CHARACTER NAME
-
-        let nameAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.boldSystemFont(ofSize: 13),
-            .foregroundColor: color
-        ]
-
-        let name = state.name as NSString
-        let nameSize = name.size(withAttributes: nameAttributes)
-
-        name.draw(
-            at: CGPoint(
-                x: centerX - nameSize.width / 2,
-                y: 220
-            ),
-            withAttributes: nameAttributes
-        )
-
-        // SPEECH BUBBLE
-
-        if Date() < state.bubbleExpiry,
-           !state.bubbleText.isEmpty {
-
-            let message = state.bubbleText
-            let limited = message.count > 28
-                ? String(message.prefix(27)) + "…"
-                : message
-
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(
-                    ofSize: 11,
-                    weight: .medium
-                ),
-                .foregroundColor: color
-            ]
-
-            let string = limited as NSString
-            let size = string.size(withAttributes: attributes)
-
-            let bubbleWidth = min(
-                max(size.width + 18, 65),
-                bounds.width - 8
-            )
-
-            let bubble = NSBezierPath(
-                roundedRect: NSRect(
-                    x: centerX - bubbleWidth / 2,
-                    y: 4,
-                    width: bubbleWidth,
-                    height: 27
-                ),
-                xRadius: 8,
-                yRadius: 8
-            )
-
-            NSColor.white.withAlphaComponent(0.96).setFill()
-            bubble.fill()
-
-            NSColor.gray.withAlphaComponent(0.3).setStroke()
-            bubble.lineWidth = 1
-            bubble.stroke()
-
-            string.draw(
-                at: CGPoint(
-                    x: centerX - size.width / 2,
-                    y: 12
-                ),
-                withAttributes: attributes
-            )
-        }
-    }
-}
-
-// MARK: - BUDDY CONTROLLER
-
-class BuddyController: NSObject {
-
-    var state = BuddyState()
-
-    private var panel: NSPanel!
-    private var buddyView: BuddyView!
-    private var timer: Timer?
-    private var speaker: NSSpeechSynthesizer?
-
-    private var velocity = CGPoint(x: 65, y: 22)
-    private var lastTick = Date()
-    private var nextIdleMessage = Date().addingTimeInterval(8)
-    private var nextRandomMove = Date().addingTimeInterval(3)
-
-    // INITIALIZE
-
-    func start() {
-        loadSettings()
-
-        let size = NSSize(width: 180, height: 250)
+        let screen = NSScreen.main?.visibleFrame ??
+            CGRect(x: 0, y: 0, width: 1200, height: 800)
 
         panel = NSPanel(
-            contentRect: NSRect(
-                x: 0,
-                y: 0,
+            contentRect: CGRect(
+                x: screen.midX - size.width / 2,
+                y: screen.minY + 60,
                 width: size.width,
                 height: size.height
             ),
@@ -498,232 +276,232 @@ class BuddyController: NSObject {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.level = .floating
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
 
         panel.collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary
         ]
 
-        panel.isReleasedWhenClosed = false
+        figureView = StickFigureView(
+            frame: CGRect(
+                origin: .zero,
+                size: size
+            )
+        )
 
-        buddyView = BuddyView(frame: NSRect(
-            origin: .zero,
-            size: size
-        ))
+        figureView.owner = self
 
-        buddyView.controller = self
-        buddyView.wantsLayer = true
-
-        panel.contentView = buddyView
-
-        moveToCenter()
+        panel.contentView = figureView
 
         panel.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
-
-        setBubble("Hi! I'm \(state.name).", duration: 7)
-
-        timer = Timer.scheduledTimer(
-            timeInterval: 1.0 / 30.0,
-            target: self,
-            selector: #selector(tick),
-            userInfo: nil,
-            repeats: true
-        )
-
-        RunLoop.main.add(timer!, forMode: .common)
     }
 
-    // MARK: - SAVING SETTINGS
+    // ====================================
+    // SAVE AND RESTORE CHARACTER SETTINGS
+    // ====================================
 
-    private func loadSettings() {
+    func loadSettings() {
+
         let defaults = UserDefaults.standard
 
-        state.name = defaults.string(forKey: "sf.name") ?? "Victim"
+        characterName = defaults.string(
+            forKey: "sf.name"
+        ) ?? "Victim"
 
-        if let hex = defaults.string(forKey: "sf.color"),
-           let color = NSColor(hex: hex) {
-            state.mainColor = color
+        if let value = defaults.string(forKey: "sf.color"),
+           let color = NSColor.fromHex(value) {
+            mainColor = color
         }
 
-        if let hex = defaults.string(forKey: "sf.powerColor"),
-           let color = NSColor(hex: hex) {
-            state.powerColor = color
+        if let value = defaults.string(forKey: "sf.powerColor"),
+           let color = NSColor.fromHex(value) {
+            powerColor = color
         }
 
-        if let hex = defaults.string(forKey: "sf.outlineColor"),
-           let color = NSColor(hex: hex) {
-            state.outlineColor = color
+        if let value = defaults.string(forKey: "sf.outlineColor"),
+           let color = NSColor.fromHex(value) {
+            outlineColor = color
         }
 
-        if let raw = defaults.string(forKey: "sf.brain") {
-            state.brain = BrainMode(rawValue: raw) ?? .regular
+        if let value = defaults.string(forKey: "sf.brain") {
+            brain = BrainMode(rawValue: value) ?? .regular
         }
 
-        if let raw = defaults.string(forKey: "sf.personality") {
-            state.personality =
-                Personality(rawValue: raw) ?? .friendly
+        if let value = defaults.string(forKey: "sf.personality") {
+            personality =
+                Personality(rawValue: value) ?? .friendly
         }
 
-        if let raw = defaults.string(forKey: "sf.textStyle") {
-            state.textStyle =
-                TextStyle(rawValue: raw) ?? .sentence
+        if let value = defaults.string(forKey: "sf.textStyle") {
+            textStyle =
+                TextStyle(rawValue: value) ?? .sentence
         }
 
-        state.speechEnabled = defaults.bool(
-            forKey: "sf.speechEnabled"
-        )
+        voiceEnabled = defaults.bool(forKey: "sf.voice")
 
-        state.powers = Set(
+        powers = Set(
             defaults.stringArray(forKey: "sf.powers") ?? []
         )
     }
 
-    private func saveSettings() {
+    func saveSettings() {
+
         let defaults = UserDefaults.standard
 
-        defaults.set(state.name, forKey: "sf.name")
-        defaults.set(state.mainColor.toHex(), forKey: "sf.color")
-        defaults.set(state.powerColor.toHex(), forKey: "sf.powerColor")
-        defaults.set(state.outlineColor.toHex(), forKey: "sf.outlineColor")
+        defaults.set(characterName, forKey: "sf.name")
+        defaults.set(mainColor.hexValue(), forKey: "sf.color")
+        defaults.set(powerColor.hexValue(), forKey: "sf.powerColor")
+        defaults.set(outlineColor.hexValue(), forKey: "sf.outlineColor")
 
-        defaults.set(state.brain.rawValue, forKey: "sf.brain")
-        defaults.set(state.personality.rawValue, forKey: "sf.personality")
-        defaults.set(state.textStyle.rawValue, forKey: "sf.textStyle")
-        defaults.set(state.speechEnabled, forKey: "sf.speechEnabled")
-        defaults.set(Array(state.powers), forKey: "sf.powers")
+        defaults.set(brain.rawValue, forKey: "sf.brain")
+        defaults.set(personality.rawValue, forKey: "sf.personality")
+        defaults.set(textStyle.rawValue, forKey: "sf.textStyle")
+
+        defaults.set(voiceEnabled, forKey: "sf.voice")
+        defaults.set(Array(powers), forKey: "sf.powers")
     }
 
-    // MARK: - TEXT FORMATTING
+    // ====================================
+    // TEXT FORMATTING
+    // ====================================
 
-    private func formatText(_ text: String) -> String {
-        switch state.textStyle {
+    func formatText(_ text: String) -> String {
+
+        switch textStyle {
+
         case .sentence:
             let lower = text.lowercased()
-            guard let first = lower.first else { return lower }
-            return String(first).uppercased() + lower.dropFirst()
+
+            guard let first = lower.first else {
+                return lower
+            }
+
+            return String(first).uppercased() +
+                lower.dropFirst()
 
         case .title:
-            return text.capitalized
+            return text.lowercased().capitalized
 
-        case .uppercase:
+        case .upper:
             return text.uppercased()
 
-        case .lowercase:
+        case .lower:
             return text.lowercased()
         }
     }
 
-    private func setBubble(
+    func setBubble(
         _ text: String,
-        duration: TimeInterval = 5
+        duration: Double = 5
     ) {
-        state.bubbleText = formatText(text)
-        state.bubbleExpiry = Date().addingTimeInterval(duration)
 
-        buddyView?.needsDisplay = true
+        bubble = String(formatText(text).prefix(32))
 
-        // No sound unless the user enables it.
-        if state.speechEnabled && state.brain != .noBrain {
-            speak(state.bubbleText)
-        }
-    }
+        bubbleExpiry = Date().addingTimeInterval(duration)
 
-    private func speak(_ text: String) {
-        if speaker == nil {
-            speaker = NSSpeechSynthesizer(
-                voice: NSSpeechSynthesizer.defaultVoice
+        figureView?.needsDisplay = true
+
+        if voiceEnabled && brain != .none {
+            let utterance = AVSpeechUtterance(
+                string: bubble
             )
-        }
 
-        speaker?.startSpeaking(text)
+            synthesizer.speak(utterance)
+        }
     }
 
-    // MARK: - CHAT
+    // ====================================
+    // CHARACTER BRAIN
+    // ====================================
 
-    private func createReply(_ input: String) -> String {
+    func reply(to input: String) -> String {
+
         let words = input.lowercased()
 
-        switch state.brain {
+        switch brain {
 
-        case .noBrain:
-            let randomStrings = [
+        case .none:
+
+            return [
                 "blorp",
                 "qwep",
-                "aaazzz",
+                "aaaaz",
                 "hmmq",
                 "brrrp"
-            ]
-
-            return randomStrings[
-                Int.random(in: 0..<randomStrings.count)
-            ]
+            ].randomElement()!
 
         case .regular:
-            if words.contains("hello") || words.contains("hi") {
-                return "Hello! I'm \(state.name)."
+
+            if words.contains("hello") ||
+               words.contains("hi") {
+                return "Hello! I'm \(characterName)."
             }
 
             if words.contains("name") {
-                return "My name is \(state.name)."
-            }
-
-            if words.contains("walk") {
-                return "Let's go for a walk!"
+                return "My name is \(characterName)."
             }
 
             if words.contains("power") {
-                if state.powers.isEmpty {
-                    return "I haven't learned a power yet."
-                }
-
-                return "I know \(state.powers.sorted().joined(separator: ", "))."
+                return powers.isEmpty
+                    ? "I don't have any powers yet."
+                    : "I have \(powers.sorted().joined(separator: ", "))."
             }
 
             return "Okay! I'm ready to explore."
 
         case .smart:
-            if words.contains("hello") || words.contains("hi") {
-                return "Hello! What would you like to explore?"
+
+            if words.contains("hello") ||
+               words.contains("hi") {
+                return "Hello! What shall we explore?"
             }
 
             if words.contains("name") {
-                return "I'm \(state.name). Nice to meet you!"
+                return "I'm \(characterName). Nice to meet you!"
             }
 
-            if words.contains("dodge") || words.contains("cursor") {
-                return "I can dodge your pointer using my local Smart behavior."
+            if words.contains("dodge") ||
+               words.contains("cursor") {
+                return "Watch me dodge the pointer!"
             }
 
             if words.contains("power") {
-                return state.powers.isEmpty
-                    ? "Choose a power for me in my settings."
-                    : "My active powers are \(state.powers.sorted().joined(separator: ", "))."
-            }
-
-            if words.contains("what can you do") {
-                return "I can walk, react, dodge the pointer, and use my enabled powers."
+                return "My powers are \(powers.sorted().joined(separator: ", "))."
             }
 
             return "I heard you. Let's explore together."
         }
     }
 
-    @objc func talkToBuddy() {
-        let alert = NSAlert()
-        alert.messageText = "Text / Speech with \(state.name)"
-        alert.informativeText =
-            "Write a message to your Stick Friend."
+    // ====================================
+    // TEXT / SPEECH
+    // ====================================
 
-        let field = NSTextField(
-            frame: NSRect(x: 0, y: 0, width: 260, height: 26)
+    @objc func chatWithCharacter() {
+
+        let alert = NSAlert()
+
+        alert.messageText =
+            "Text / Speech with \(characterName)"
+
+        alert.informativeText =
+            "Write something to your Stick Friend."
+
+        let input = NSTextField(
+            frame: CGRect(
+                x: 0,
+                y: 0,
+                width: 260,
+                height: 26
+            )
         )
 
-        field.placeholderString = "Say something..."
-        alert.accessoryView = field
+        input.placeholderString = "Say something..."
+
+        alert.accessoryView = input
 
         alert.addButton(withTitle: "Send")
         alert.addButton(withTitle: "Cancel")
@@ -731,104 +509,30 @@ class BuddyController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
 
         if alert.runModal() == .alertFirstButtonReturn {
-            let input = field.stringValue.trimmingCharacters(
+
+            let text = input.stringValue.trimmingCharacters(
                 in: .whitespacesAndNewlines
             )
 
-            guard !input.isEmpty else { return }
-
-            let reply = createReply(input)
-            setBubble(reply, duration: 8)
+            if !text.isEmpty {
+                setBubble(reply(to: text), duration: 8)
+            }
         }
     }
 
-    // MARK: - CONTEXT MENU
+    // ====================================
+    // RIGHT CLICK SETTINGS MENU
+    // ====================================
 
-    func showContextMenu(event: NSEvent, view: NSView) {
-        let menu = NSMenu()
-
-        addItem(menu, "Inspect / Settings...", #selector(inspect))
-        addItem(menu, "Rename Character...", #selector(rename))
-        addItem(menu, "Text / Speech with it...", #selector(talkToBuddy))
-
-        menu.addItem(NSMenuItem.separator())
-
-        addSubmenu(
-            menu,
-            title: "Brain Settings",
-            options: BrainMode.allCases.map { $0.rawValue },
-            selector: #selector(setBrain(_:)),
-            current: state.brain.rawValue
-        )
-
-        addSubmenu(
-            menu,
-            title: "Personality",
-            options: Personality.allCases.map { $0.rawValue },
-            selector: #selector(setPersonality(_:)),
-            current: state.personality.rawValue
-        )
-
-        addSubmenu(
-            menu,
-            title: "Text Formatting",
-            options: TextStyle.allCases.map { $0.rawValue },
-            selector: #selector(setTextStyle(_:)),
-            current: state.textStyle.rawValue
-        )
-
-        let voice = NSMenuItem(
-            title: state.speechEnabled
-                ? "Disable Spoken Voice"
-                : "Enable Spoken Voice",
-            action: #selector(toggleSpeech),
-            keyEquivalent: ""
-        )
-
-        voice.target = self
-        menu.addItem(voice)
-
-        menu.addItem(NSMenuItem.separator())
-
-        addSubmenu(
-            menu,
-            title: "Powers",
-            options: [
-                "Speed",
-                "Jump",
-                "Glow",
-                "Shield",
-                "Sparkles",
-                "Wave"
-            ],
-            selector: #selector(togglePower(_:)),
-            current: nil,
-            checkedOptions: state.powers
-        )
-
-        addItem(menu, "Choose Main RGB Color...", #selector(changeMainColor))
-        addItem(menu, "Choose Power Color...", #selector(changePowerColor))
-        addItem(menu, "Choose Power Outline Color...", #selector(changeOutlineColor))
-
-        menu.addItem(NSMenuItem.separator())
-
-        addItem(menu, "Open a Mac App You Choose...", #selector(openChosenApp))
-        addItem(menu, "Pause / Resume Walking", #selector(togglePause))
-        addItem(menu, "Flip Direction", #selector(flipDirection))
-        addItem(menu, "Bring Victim Back to Center", #selector(moveToCenter))
-        addItem(menu, "Quit STICK FRIEND", #selector(quitApp))
-
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-
-    private func addItem(
+    func addAction(
         _ menu: NSMenu,
         _ title: String,
-        _ action: Selector
+        _ selector: Selector
     ) {
+
         let item = NSMenuItem(
             title: title,
-            action: action,
+            action: selector,
             keyEquivalent: ""
         )
 
@@ -836,15 +540,16 @@ class BuddyController: NSObject {
         menu.addItem(item)
     }
 
-    private func addSubmenu(
+    func addSubmenu(
         _ menu: NSMenu,
         title: String,
         options: [String],
         selector: Selector,
-        current: String?,
-        checkedOptions: Set<String> = []
+        selected: String? = nil,
+        checked: Set<String> = []
     ) {
-        let root = NSMenuItem(
+
+        let parent = NSMenuItem(
             title: title,
             action: nil,
             keyEquivalent: ""
@@ -853,6 +558,7 @@ class BuddyController: NSObject {
         let submenu = NSMenu(title: title)
 
         for option in options {
+
             let item = NSMenuItem(
                 title: option,
                 action: selector,
@@ -862,47 +568,176 @@ class BuddyController: NSObject {
             item.target = self
             item.representedObject = option
 
-            if current == option || checkedOptions.contains(option) {
+            if selected == option ||
+                checked.contains(option) {
                 item.state = .on
             }
 
             submenu.addItem(item)
         }
 
-        root.submenu = submenu
-        menu.addItem(root)
+        parent.submenu = submenu
+        menu.addItem(parent)
     }
 
-    // MARK: - SETTINGS ACTIONS
+    func showMenu(
+        _ event: NSEvent,
+        view: NSView
+    ) {
 
-    @objc private func inspect() {
-        let alert = NSAlert()
+        let menu = NSMenu()
 
-        alert.messageText = "STICK FRIEND Settings"
-
-        alert.informativeText = """
-        Name: \(state.name)
-        Brain: \(state.brain.rawValue)
-        Personality: \(state.personality.rawValue)
-        Text style: \(state.textStyle.rawValue)
-        Voice: \(state.speechEnabled ? "Enabled" : "Disabled")
-        Powers: \(state.powers.sorted().joined(separator: ", "))
-        """
-
-        alert.addButton(withTitle: "OK")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-
-    @objc private func rename() {
-        let alert = NSAlert()
-        alert.messageText = "Rename Stick Friend"
-
-        let field = NSTextField(
-            frame: NSRect(x: 0, y: 0, width: 240, height: 26)
+        addAction(
+            menu,
+            "Inspect / Settings...",
+            #selector(inspectCharacter)
         )
 
-        field.stringValue = state.name
+        addAction(
+            menu,
+            "Rename Character...",
+            #selector(renameCharacter)
+        )
+
+        addAction(
+            menu,
+            "Text / Speech with it...",
+            #selector(chatWithCharacter)
+        )
+
+        menu.addItem(NSMenuItem.separator())
+
+        addSubmenu(
+            menu,
+            title: "Brain Settings",
+            options: BrainMode.allCases.map { $0.rawValue },
+            selector: #selector(changeBrain(_:)),
+            selected: brain.rawValue
+        )
+
+        addSubmenu(
+            menu,
+            title: "Personality",
+            options: Personality.allCases.map { $0.rawValue },
+            selector: #selector(changePersonality(_:)),
+            selected: personality.rawValue
+        )
+
+        addSubmenu(
+            menu,
+            title: "Text Capitalization",
+            options: TextStyle.allCases.map { $0.rawValue },
+            selector: #selector(changeTextStyle(_:)),
+            selected: textStyle.rawValue
+        )
+
+        addAction(
+            menu,
+            voiceEnabled ? "Disable Voice" : "Enable Text to Speech",
+            #selector(toggleVoice)
+        )
+
+        menu.addItem(NSMenuItem.separator())
+
+        addSubmenu(
+            menu,
+            title: "Power Settings",
+            options: [
+                "Speed",
+                "Jump",
+                "Glow",
+                "Shield",
+                "Sparkles",
+                "Wave"
+            ],
+            selector: #selector(togglePower(_:)),
+            checked: powers
+        )
+
+        addAction(
+            menu,
+            "Change Main RGB Color...",
+            #selector(changeMainColor)
+        )
+
+        addAction(
+            menu,
+            "Change Power Color...",
+            #selector(changePowerColor)
+        )
+
+        addAction(
+            menu,
+            "Change Outline Color...",
+            #selector(changeOutlineColor)
+        )
+
+        menu.addItem(NSMenuItem.separator())
+
+        addAction(
+            menu,
+            "Convert to Symbol",
+            #selector(convertToSymbol)
+        )
+
+        addAction(
+            menu,
+            "Open a Mac App You Choose...",
+            #selector(openChosenApp)
+        )
+
+        addAction(
+            menu,
+            paused ? "Resume Walking" : "Pause Walking",
+            #selector(togglePause)
+        )
+
+        addAction(
+            menu,
+            "Flip Direction",
+            #selector(flipDirection)
+        )
+
+        addAction(
+            menu,
+            "Center Character",
+            #selector(centerCharacter)
+        )
+
+        addAction(
+            menu,
+            "Quit STICK FRIEND",
+            #selector(quitApplication)
+        )
+
+        NSMenu.popUpContextMenu(
+            menu,
+            with: event,
+            for: view
+        )
+    }
+
+    // ====================================
+    // RENAME
+    // ====================================
+
+    @objc func renameCharacter() {
+
+        let alert = NSAlert()
+
+        alert.messageText = "Rename Character"
+
+        let field = NSTextField(
+            frame: CGRect(
+                x: 0,
+                y: 0,
+                width: 250,
+                height: 26
+            )
+        )
+
+        field.stringValue = characterName
+
         alert.accessoryView = field
 
         alert.addButton(withTitle: "Save")
@@ -911,29 +746,57 @@ class BuddyController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
 
         if alert.runModal() == .alertFirstButtonReturn {
-            let newName = field.stringValue.trimmingCharacters(
+
+            let value = field.stringValue.trimmingCharacters(
                 in: .whitespacesAndNewlines
             )
 
-            if !newName.isEmpty {
-                state.name = String(newName.prefix(30))
+            if !value.isEmpty {
+
+                characterName = String(value.prefix(30))
+
                 saveSettings()
-                setBubble("My name is \(state.name).")
+
+                setBubble("My name is \(characterName).")
             }
         }
     }
 
-    @objc private func setBrain(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String,
-              let brain = BrainMode(rawValue: raw) else {
-            return
-        }
+    @objc func inspectCharacter() {
 
-        state.brain = brain
+        let alert = NSAlert()
+
+        alert.messageText = "Character Information"
+
+        alert.informativeText = """
+        Name: \(characterName)
+        Brain: \(brain.rawValue)
+        Personality: \(personality.rawValue)
+        Main color: \(mainColor.hexValue())
+        Powers: \(powers.sorted().joined(separator: ", "))
+        Voice: \(voiceEnabled ? "Enabled" : "Disabled")
+        """
+
+        alert.runModal()
+    }
+
+    // ====================================
+    // BRAIN SELECTION
+    // ====================================
+
+    @objc func changeBrain(_ item: NSMenuItem) {
+
+        guard let value = item.representedObject as? String,
+              let choice = BrainMode(rawValue: value)
+        else { return }
+
+        brain = choice
+
         saveSettings()
 
-        switch brain {
-        case .noBrain:
+        switch choice {
+
+        case .none:
             setBubble("hmmq blorp")
 
         case .regular:
@@ -944,247 +807,251 @@ class BuddyController: NSObject {
         }
     }
 
-    @objc private func setPersonality(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String,
-              let personality = Personality(rawValue: raw) else {
-            return
-        }
+    // ====================================
+    // PERSONALITY
+    // ====================================
 
-        state.personality = personality
+    @objc func changePersonality(_ item: NSMenuItem) {
+
+        guard let value = item.representedObject as? String,
+              let choice = Personality(rawValue: value)
+        else { return }
+
+        personality = choice
+
         saveSettings()
 
-        setBubble(
-            personality == .friendly
-                ? "Hello! Let's be friends."
-                : "Heh. Catch me if you can!"
-        )
-    }
-
-    @objc private func setTextStyle(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String,
-              let style = TextStyle(rawValue: raw) else {
-            return
-        }
-
-        state.textStyle = style
-        saveSettings()
-        setBubble("This is my new text style.")
-    }
-
-    @objc private func toggleSpeech() {
-        state.speechEnabled.toggle()
-        saveSettings()
-
-        if state.speechEnabled {
-            setBubble("Spoken voice is enabled.")
+        if choice == .friendly {
+            setBubble("Hello! Let's be friends.")
         } else {
-            speaker?.stopSpeaking()
-            setBubble("Text-only mode is enabled.")
+            setBubble("Catch me if you can!")
         }
     }
 
-    @objc private func togglePower(_ item: NSMenuItem) {
-        guard let power = item.representedObject as? String else {
-            return
-        }
+    // ====================================
+    // TEXT STYLE
+    // ====================================
 
-        if state.powers.contains(power) {
-            state.powers.remove(power)
-            setBubble("\(power) power disabled.")
+    @objc func changeTextStyle(_ item: NSMenuItem) {
+
+        guard let value = item.representedObject as? String,
+              let choice = TextStyle(rawValue: value)
+        else { return }
+
+        textStyle = choice
+        saveSettings()
+
+        setBubble("My text style changed.")
+    }
+
+    // ====================================
+    // VOICE
+    // ====================================
+
+    @objc func toggleVoice() {
+
+        voiceEnabled.toggle()
+
+        saveSettings()
+
+        if voiceEnabled {
+            setBubble("Text to speech is enabled.")
         } else {
-            state.powers.insert(power)
-            setBubble("\(power) power enabled!")
+            synthesizer.stopSpeaking(at: .immediate)
+            setBubble("Text only mode enabled.")
+        }
+    }
+
+    // ====================================
+    // POWERS
+    // ====================================
+
+    @objc func togglePower(_ item: NSMenuItem) {
+
+        guard let power = item.representedObject as? String
+        else { return }
+
+        if powers.contains(power) {
+            powers.remove(power)
+            setBubble("\(power) disabled.")
+        } else {
+            powers.insert(power)
+            setBubble("\(power) enabled!")
         }
 
         saveSettings()
-        buddyView.needsDisplay = true
+
+        figureView.needsDisplay = true
     }
 
-    // MARK: - RGB COLOR PICKERS
+    // ====================================
+    // RGB COLOR PICKERS
+    // ====================================
 
-    private func requestColor(
+    func chooseColor(
         title: String,
-        currentColor: NSColor
+        current: NSColor
     ) -> NSColor? {
+
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText =
-            "Choose a color using the macOS color picker."
 
         let well = NSColorWell(
-            frame: NSRect(x: 0, y: 0, width: 230, height: 42)
+            frame: CGRect(
+                x: 0,
+                y: 0,
+                width: 220,
+                height: 40
+            )
         )
 
-        well.color = currentColor
+        well.color = current
         alert.accessoryView = well
 
-        alert.addButton(withTitle: "Save Color")
+        alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
 
         NSApp.activate(ignoringOtherApps: true)
 
-        if alert.runModal() == .alertFirstButtonReturn {
-            return well.color
+        return alert.runModal() == .alertFirstButtonReturn
+            ? well.color : nil
+    }
+
+    @objc func changeMainColor() {
+
+        if let color = chooseColor(
+            title: "Main Character Color",
+            current: mainColor
+        ) {
+
+            mainColor = color
+            saveSettings()
+            figureView.needsDisplay = true
         }
-
-        return nil
     }
 
-    @objc private func changeMainColor() {
-        guard let color = requestColor(
-            title: "Character Main Color",
-            currentColor: state.mainColor
-        ) else { return }
+    @objc func changePowerColor() {
 
-        state.mainColor = color
-        saveSettings()
-        buddyView.needsDisplay = true
-        setBubble("My main color changed!")
+        if let color = chooseColor(
+            title: "Power Color",
+            current: powerColor
+        ) {
+
+            powerColor = color
+            saveSettings()
+            figureView.needsDisplay = true
+        }
     }
 
-    @objc private func changePowerColor() {
-        guard let color = requestColor(
-            title: "Power Main Color",
-            currentColor: state.powerColor
-        ) else { return }
+    @objc func changeOutlineColor() {
 
-        state.powerColor = color
-        saveSettings()
-        buddyView.needsDisplay = true
-    }
-
-    @objc private func changeOutlineColor() {
-        guard let color = requestColor(
+        if let color = chooseColor(
             title: "Power Outline Color",
-            currentColor: state.outlineColor
-        ) else { return }
+            current: outlineColor
+        ) {
 
-        state.outlineColor = color
-        saveSettings()
-        buddyView.needsDisplay = true
+            outlineColor = color
+            saveSettings()
+            figureView.needsDisplay = true
+        }
     }
 
-    // MARK: - OPEN AN APP
+    // ====================================
+    // CONVERT TO SYMBOL
+    // ====================================
 
-    @objc private func openChosenApp() {
+    @objc func convertToSymbol() {
+
+        let symbol: [String: String] = [
+            "name": characterName,
+            "color": mainColor.hexValue(),
+            "brain": brain.rawValue,
+            "personality": personality.rawValue
+        ]
+
+        var symbols = UserDefaults.standard.array(
+            forKey: "sf.symbols"
+        ) as? [[String: String]] ?? []
+
+        symbols.append(symbol)
+
+        UserDefaults.standard.set(
+            symbols,
+            forKey: "sf.symbols"
+        )
+
+        setBubble("I was converted to a symbol!")
+    }
+
+    // ====================================
+    // OPEN EXPLICITLY CHOSEN MAC APP
+    // ====================================
+
+    @objc func openChosenApp() {
+
         let picker = NSOpenPanel()
 
-        picker.title = "Choose a Mac application"
-        picker.message = """
-        Choose an application to open.
-        STICK FRIEND will launch only the application you select.
-        It will not type or control that application.
-        """
+        picker.title = "Choose a Mac Application"
+        picker.prompt = "Open Selected App"
 
-        picker.prompt = "Open App"
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
+
         picker.treatsFilePackagesAsDirectories = false
-        picker.allowedFileTypes = ["app"]
 
         NSApp.activate(ignoringOtherApps: true)
 
-        guard picker.runModal() == .OK,
-              let url = picker.url else {
-            return
+        if picker.runModal() == .OK,
+           let url = picker.url {
+
+            if url.pathExtension.lowercased() == "app" {
+
+                if NSWorkspace.shared.open(url) {
+                    setBubble("Opening your chosen app.")
+                } else {
+                    setBubble("I couldn't open that app.")
+                }
+
+            } else {
+                showError("Please choose an application ending in .app.")
+            }
         }
-
-        let opened = NSWorkspace.shared.open(url)
-
-        if opened {
-            setBubble("Opening \(url.deletingPathExtension().lastPathComponent).")
-        } else {
-            setBubble("I couldn't open that application.")
-        }
     }
 
-    // MARK: - MOVEMENT CONTROLS
+    // ====================================
+    // WALKING
+    // ====================================
 
-    @objc func reactToClick() {
-        state.walkingPhase += .pi
-        setBubble("Hello! I'm \(state.name).")
-    }
-
-    @objc func flipDirection() {
-        state.facingLeft.toggle()
-        velocity.x = -velocity.x
-        buddyView.needsDisplay = true
-    }
-
-    @objc func togglePause() {
-        state.paused.toggle()
-
-        setBubble(
-            state.paused
-                ? "I'm resting."
-                : "Let's keep walking!"
-        )
-    }
-
-    @objc func moveToCenter() {
-        guard let screen = NSScreen.main else { return }
-
-        let area = screen.visibleFrame
-
-        let x = area.midX - panel.frame.width / 2
-        let y = area.midY - panel.frame.height / 2
-
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
-        panel.orderFrontRegardless()
-        setBubble("I'm back!")
-    }
-
-    @objc private func quitApp() {
-        speaker?.stopSpeaking()
-        timer?.invalidate()
-        NSApp.terminate(nil)
-    }
-
-    // MARK: - WALKING AND SMART BEHAVIOR
-
-    @objc private func tick() {
-        guard panel != nil else { return }
+    @objc func updateCharacter() {
 
         let now = Date()
-        let delta = min(
-            now.timeIntervalSince(lastTick),
-            0.06
+
+        let delta = CGFloat(
+            min(now.timeIntervalSince(previousTime), 0.05)
         )
 
-        lastTick = now
+        previousTime = now
 
-        state.walkingPhase += CGFloat(delta) * 9
+        walkingPhase += delta * 9
 
-        if Date() >= state.bubbleExpiry {
-            state.bubbleText = ""
+        if Date() >= bubbleExpiry {
+            bubble = ""
         }
 
-        // No Brain: occasional random letters.
+        let mouse = NSEvent.mouseLocation
 
-        if state.brain == .noBrain,
-           now >= nextIdleMessage {
+        let dx = mouse.x - panel.frame.midX
+        let dy = mouse.y - panel.frame.midY
 
-            let nonsense = [
-                "blorp",
-                "qwep",
-                "aaazzz",
-                "hmmq",
-                "brrrp"
-            ]
+        eyeDirection = max(-3, min(3, dx / 35))
 
-            let word = nonsense.randomElement() ?? "blorp"
-            setBubble(word, duration: 3)
+        // Brain 1: No Brain
 
-            nextIdleMessage = now.addingTimeInterval(
-                Double.random(in: 5...10)
-            )
-        }
+        if brain == .none && now >= nextRandomMove {
 
-        if state.brain == .noBrain,
-           now >= nextRandomMove {
             velocity = CGPoint(
                 x: CGFloat.random(in: -75...75),
-                y: CGFloat.random(in: -35...35)
+                y: CGFloat.random(in: -30...30)
             )
 
             nextRandomMove = now.addingTimeInterval(
@@ -1192,100 +1059,485 @@ class BuddyController: NSObject {
             )
         }
 
-        if !state.paused {
-            moveBuddy(delta: delta)
-        }
+        // Brain 3: Smart local behavior
+        // This is a programmed reaction, not a remote AI.
 
-        buddyView.needsDisplay = true
-    }
-
-    private func moveBuddy(delta: TimeInterval) {
-        let center = CGPoint(
-            x: panel.frame.midX,
-            y: panel.frame.midY
-        )
-
-        let currentScreen =
-            NSScreen.screens.first {
-                $0.frame.contains(center)
-            } ?? NSScreen.main
-
-        guard let screen = currentScreen else { return }
-
-        let area = screen.visibleFrame
-        let mouse = NSEvent.mouseLocation
-
-        let dx = mouse.x - center.x
-        let dy = mouse.y - center.y
         let distance = hypot(dx, dy)
 
-        let baseSpeed: CGFloat =
-            state.powers.contains("Speed") ? 115 : 65
+        if brain == .smart && distance < 170 {
 
-        // Smart local brain reacts to the mouse pointer.
-        // Friendly characters move away.
-        // Evil characters playfully approach, then keep distance.
-        // Neither personality clicks, hides, or changes the real pointer.
+            let directionX: CGFloat = dx >= 0 ? 1 : -1
+            let directionY: CGFloat = dy >= 0 ? 1 : -1
 
-        if state.brain == .smart && distance < 185 {
-            let signX: CGFloat = dx >= 0 ? 1 : -1
-            let signY: CGFloat = dy >= 0 ? 1 : -1
+            if personality == .friendly {
 
-            if state.personality == .friendly {
-                velocity.x = -signX * baseSpeed
-                velocity.y = -signY * baseSpeed * 0.55
+                velocity.x = -directionX * 80
+                velocity.y = -directionY * 30
+
+            } else if distance > 110 {
+
+                velocity.x = directionX * 80
+                velocity.y = directionY * 30
+
             } else {
-                if distance > 105 {
-                    velocity.x = signX * baseSpeed
-                    velocity.y = signY * baseSpeed * 0.55
-                } else {
-                    velocity.x = -signX * baseSpeed
-                    velocity.y = -signY * baseSpeed * 0.55
-                }
+
+                velocity.x = -directionX * 80
+                velocity.y = -directionY * 30
             }
         }
 
-        state.lookX = max(-3, min(3, dx / 35))
+        if !paused {
 
-        var newX =
-            panel.frame.origin.x +
-            velocity.x * CGFloat(delta)
+            let speed: CGFloat =
+                powers.contains("Speed") ? 130 : 65
 
-        var newY =
-            panel.frame.origin.y +
-            velocity.y * CGFloat(delta)
+            if brain != .none && abs(velocity.x) < 5 {
+                velocity.x = facingLeft ? -speed : speed
+            }
 
-        let minX = area.minX
-        let maxX = area.maxX - panel.frame.width
-        let minY = area.minY
-        let maxY = area.maxY - panel.frame.height
+            var newX =
+                panel.frame.origin.x + velocity.x * delta
 
-        if newX < minX {
-            newX = minX
-            velocity.x = abs(velocity.x)
+            var newY =
+                panel.frame.origin.y + velocity.y * delta
+
+            let activeScreen = panel.screen ?? NSScreen.main
+
+            guard let area = activeScreen?.visibleFrame
+            else { return }
+
+            let minimumX = area.minX
+            let maximumX = area.maxX - panel.frame.width
+
+            let minimumY = area.minY
+            let maximumY = area.maxY - panel.frame.height
+
+            if newX < minimumX {
+                newX = minimumX
+                velocity.x = abs(velocity.x)
+            }
+
+            if newX > maximumX {
+                newX = maximumX
+                velocity.x = -abs(velocity.x)
+            }
+
+            if newY < minimumY {
+                newY = minimumY
+                velocity.y = abs(velocity.y)
+            }
+
+            if newY > maximumY {
+                newY = maximumY
+                velocity.y = -abs(velocity.y)
+            }
+
+            if abs(velocity.x) > 1 {
+                facingLeft = velocity.x < 0
+            }
+
+            panel.setFrameOrigin(
+                CGPoint(x: newX, y: newY)
+            )
         }
 
-        if newX > maxX {
-            newX = maxX
-            velocity.x = -abs(velocity.x)
-        }
+        figureView.needsDisplay = true
+    }
 
-        if newY < minY {
-            newY = minY
-            velocity.y = abs(velocity.y)
-        }
+    // ====================================
+    // CHARACTER ACTIONS
+    // ====================================
 
-        if newY > maxY {
-            newY = maxY
-            velocity.y = -abs(velocity.y)
-        }
+    func reactToClick() {
+        setBubble("Hi! I'm \(characterName).")
+    }
 
-        if abs(velocity.x) > 1 {
-            state.facingLeft = velocity.x < 0
-        }
+    func flipDirection() {
+        facingLeft.toggle()
+        velocity.x = -velocity.x
+        figureView.needsDisplay = true
+    }
+
+    @objc func togglePause() {
+        paused.toggle()
+
+        setBubble(
+            paused ? "I'm resting." : "Let's walk!"
+        )
+    }
+
+    @objc func centerCharacter() {
+
+        guard let screen = NSScreen.main
+        else { return }
+
+        let area = screen.visibleFrame
 
         panel.setFrameOrigin(
-            NSPoint(x: newX, y: newY)
+            CGPoint(
+                x: area.midX - panel.frame.width / 2,
+                y: area.minY + 60
+            )
+        )
+
+        panel.orderFrontRegardless()
+
+        setBubble("I'm back!")
+    }
+
+    @objc func quitApplication() {
+        timer?.invalidate()
+        synthesizer.stopSpeaking(at: .immediate)
+        NSApp.terminate(nil)
+    }
+}
+
+// ========================================
+// ALAN BECKER STYLE STICK FIGURE
+// NO SEPARATE NECK
+// ========================================
+
+class StickFigureView: NSView {
+
+    weak var owner: AppDelegate?
+
+    override var isFlipped: Bool {
+        return true
+    }
+
+    func line(
+        _ from: CGPoint,
+        _ to: CGPoint,
+        color: NSColor,
+        width: CGFloat = 6
+    ) {
+
+        let path = NSBezierPath()
+
+        path.lineWidth = width
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+
+        path.move(to: from)
+        path.line(to: to)
+
+        color.setStroke()
+        path.stroke()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+
+        super.draw(dirtyRect)
+
+        guard let app = owner else { return }
+
+        let cx = bounds.midX
+
+        let color = app.mainColor
+
+        let phase = app.walkingPhase
+
+        let swing = sin(phase) * 9
+        let oppositeSwing = sin(phase + .pi) * 9
+
+        let jump: CGFloat =
+            app.powers.contains("Jump")
+                ? sin(phase * 1.8) * 5
+                : 0
+
+        let direction: CGFloat =
+            app.facingLeft ? -1 : 1
+
+        // --------------------------------
+        // 1. POWER EFFECTS BEHIND FIGURE
+        // --------------------------------
+
+        if app.powers.contains("Glow") {
+
+            let glow = NSBezierPath(
+                ovalIn: CGRect(
+                    x: cx - 55,
+                    y: 55,
+                    width: 110,
+                    height: 115
+                )
+            )
+
+            app.powerColor
+                .withAlphaComponent(0.25)
+                .setFill()
+
+            glow.fill()
+        }
+
+        if app.powers.contains("Shield") {
+
+            let shield = NSBezierPath(
+                ovalIn: CGRect(
+                    x: cx - 65,
+                    y: 38,
+                    width: 130,
+                    height: 176
+                )
+            )
+
+            shield.lineWidth = 3
+            app.outlineColor.setStroke()
+            shield.stroke()
+        }
+
+        // --------------------------------
+        // 2. STICK FIGURE BODY
+        // --------------------------------
+
+        // The torso begins directly at the
+        // bottom edge of the hollow head.
+        // There is NO separate neck segment.
+
+        let headCenterY: CGFloat = 63
+        let headRadius: CGFloat = 19
+
+        let headBottom = headCenterY + headRadius
+
+        let torsoStart = headBottom - 1
+        let torsoEnd: CGFloat = 155
+
+        // BODY
+
+        line(
+            CGPoint(x: cx, y: torsoStart - jump),
+            CGPoint(x: cx, y: torsoEnd - jump),
+            color: color,
+            width: 7
+        )
+
+        // ARMS: joined directly to upper body
+
+        let shoulderY: CGFloat = 105
+
+        line(
+            CGPoint(x: cx, y: shoulderY - jump),
+            CGPoint(
+                x: cx - direction * 30,
+                y: shoulderY + 24 + swing - jump
+            ),
+            color: color,
+            width: 6
+        )
+
+        line(
+            CGPoint(x: cx, y: shoulderY - jump),
+            CGPoint(
+                x: cx + direction * 30,
+                y: shoulderY + 24 + oppositeSwing - jump
+            ),
+            color: color,
+            width: 6
+        )
+
+        // LEGS: joined directly to lower body
+
+        line(
+            CGPoint(x: cx, y: torsoEnd - jump),
+            CGPoint(
+                x: cx - direction * 27 + swing,
+                y: 210 - jump
+            ),
+            color: color,
+            width: 6
+        )
+
+        line(
+            CGPoint(x: cx, y: torsoEnd - jump),
+            CGPoint(
+                x: cx + direction * 27 + oppositeSwing,
+                y: 210 - jump
+            ),
+            color: color,
+            width: 6
+        )
+
+        // --------------------------------
+        // 3. HOLLOW HEAD DRAWN LAST
+        // --------------------------------
+
+        // Drawing the head last covers the
+        // torso's connection point so it
+        // looks like a continuous stick figure.
+
+        let head = NSBezierPath(
+            ovalIn: CGRect(
+                x: cx - headRadius,
+                y: headCenterY - headRadius - jump,
+                width: headRadius * 2,
+                height: headRadius * 2
+            )
+        )
+
+        head.lineWidth = 6
+        color.setStroke()
+        head.stroke()
+
+        // --------------------------------
+        // 4. EYES
+        // --------------------------------
+
+        for eye in [-7.0, 7.0] {
+
+            let eyePath = NSBezierPath(
+                ovalIn: CGRect(
+                    x: cx + eye + app.eyeDirection - 2,
+                    y: headCenterY - 2 - jump,
+                    width: 4,
+                    height: 4
+                )
+            )
+
+            color.setFill()
+            eyePath.fill()
+        }
+
+        // --------------------------------
+        // 5. POWER DECORATIONS
+        // --------------------------------
+
+        if app.powers.contains("Sparkles") {
+
+            let text = NSAttributedString(
+                string: "✦",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 22),
+                    .foregroundColor: app.powerColor
+                ]
+            )
+
+            text.draw(
+                at: CGPoint(x: cx + 37, y: 43)
+            )
+        }
+
+        if app.powers.contains("Wave") {
+
+            let wave = NSAttributedString(
+                string: "👋",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 15)
+                ]
+            )
+
+            wave.draw(
+                at: CGPoint(x: cx + 30, y: 58)
+            )
+        }
+
+        // --------------------------------
+        // 6. CHARACTER NAME
+        // --------------------------------
+
+        let name = app.characterName as NSString
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: 13),
+            .foregroundColor: color
+        ]
+
+        let nameSize = name.size(
+            withAttributes: attributes
+        )
+
+        name.draw(
+            at: CGPoint(
+                x: cx - nameSize.width / 2,
+                y: 225
+            ),
+            withAttributes: attributes
+        )
+
+        // --------------------------------
+        // 7. SPEECH BUBBLE
+        // --------------------------------
+
+        if Date() < app.bubbleExpiry &&
+           !app.bubble.isEmpty {
+
+            let text = app.bubble as NSString
+
+            let textAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: color
+            ]
+
+            let textSize = text.size(
+                withAttributes: textAttributes
+            )
+
+            let width = min(
+                max(textSize.width + 18, 65),
+                bounds.width - 8
+            )
+
+            let bubble = NSBezierPath(
+                roundedRect: CGRect(
+                    x: cx - width / 2,
+                    y: 5,
+                    width: width,
+                    height: 28
+                ),
+                xRadius: 8,
+                yRadius: 8
+            )
+
+            NSColor.white.setFill()
+            bubble.fill()
+
+            NSColor.gray
+                .withAlphaComponent(0.4)
+                .setStroke()
+
+            bubble.stroke()
+
+            text.draw(
+                at: CGPoint(
+                    x: cx - textSize.width / 2,
+                    y: 13
+                ),
+                withAttributes: textAttributes
+            )
+        }
+    }
+
+    // --------------------------------
+    // MOUSE CONTROLS
+    // --------------------------------
+
+    override func mouseDown(with event: NSEvent) {
+
+        if event.clickCount > 1 {
+            owner?.flipDirection()
+        } else {
+            owner?.reactToClick()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+
+        guard let owner = owner else { return }
+
+        let origin = owner.panel.frame.origin
+
+        owner.panel.setFrameOrigin(
+            CGPoint(
+                x: origin.x + event.deltaX,
+                y: origin.y - event.deltaY
+            )
+        )
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+
+        owner?.showMenu(
+            event,
+            view: self
         )
     }
 }
