@@ -1,1 +1,43 @@
 
+const { app, BrowserWindow, dialog } = require("electron");
+const path = require("node:path");
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
+    title: "STICK FRIEND - Windows Edition",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  win.loadFile(path.join(__dirname, "index.html"));
+}
+
+app.whenReady().then(() => {
+  if (process.platform !== "win32") {
+    dialog.showErrorBox(
+      "Wrong Edition",
+      "This is the Windows edition of STICK FRIEND."
+    );
+    app.quit();
+    return;
+  }
+
+  createWindow();
+});
+
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});
+
+app.on("window-all-closed", () => {
+  app.quit();
+});
+
