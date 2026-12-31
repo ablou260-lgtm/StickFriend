@@ -1,1543 +1,1337 @@
-# StickFriend
-A Flie That Gives Access To Adobe Animate, Make A Stick Figure
 
-const { app, BrowserWindow, dialog } = require("electron");
-const path = require("node:path");
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STICK FRIEND - Mac Edition</title>
 
-const MINIMUM_MAC_VERSION = "10.15.8";
+<style>
+* { box-sizing: border-box; }
 
-function compareVersions(current, minimum) {
-  const a = current.split(".").map(Number);
-  const b = minimum.split(".").map(Number);
-
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const currentPart = a[i] || 0;
-    const minimumPart = b[i] || 0;
-
-    if (currentPart > minimumPart) return 1;
-    if (currentPart < minimumPart) return -1;
-  }
-
-  return 0;
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: Arial, sans-serif;
+  background: #111722;
+  color: white;
 }
 
-let macIsCompatible = false;
+header {
+  height: 48px;
+  background: #172438;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-bottom: 1px solid #45536a;
+}
 
-function createWindow() {
-  const window = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
-    title: "STICK FRIEND",
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false
+header h1 {
+  color: #80c8ff;
+  font-size: 18px;
+  margin: 0;
+}
+
+#status {
+  font-size: 12px;
+  color: #b5c9df;
+}
+
+#stage {
+  position: relative;
+  height: calc(100vh - 94px);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 70% 20%, #30415e, transparent 45%),
+    linear-gradient(145deg, #172438, #111722);
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#speech {
+  position: absolute;
+  display: none;
+  background: white;
+  color: black;
+  padding: 8px 12px;
+  border: 1px solid #9aa6b5;
+  border-radius: 12px;
+  font-size: 13px;
+  max-width: 230px;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: 0 3px 12px #0005;
+}
+
+#characterName {
+  position: absolute;
+  pointer-events: none;
+  font-size: 14px;
+  font-weight: bold;
+  color: white;
+  text-shadow: 1px 2px 4px black;
+  text-align: center;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+
+#introCaption {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #07111dcc;
+  border: 1px solid #536b8d;
+  border-radius: 7px;
+  padding: 9px 17px;
+  font-size: 13px;
+  color: #a9d6ff;
+  pointer-events: none;
+  text-align: center;
+}
+
+#contextMenu {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  width: 280px;
+  max-height: 85%;
+  overflow-y: auto;
+  padding: 10px;
+  color: #172033;
+  background: #f5f7fa;
+  border: 1px solid #a9b4c4;
+  border-radius: 8px;
+  box-shadow: 0 8px 28px #0009;
+}
+
+#contextMenu.open {
+  display: block;
+}
+
+#contextMenu h3 {
+  font-size: 14px;
+  margin: 4px 4px 10px;
+}
+
+.menuButton {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: #15223a;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.menuButton:hover {
+  background: #d8e9ff;
+}
+
+.menuSection {
+  border-top: 1px solid #d4dbe5;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.menuLabel {
+  display: block;
+  font-size: 11px;
+  color: #536174;
+  margin: 6px 3px 4px;
+}
+
+#contextMenu select,
+#contextMenu input[type=text] {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid #b6c2d2;
+  border-radius: 5px;
+  background: white;
+  color: #172033;
+}
+
+#contextMenu input[type=color] {
+  width: 100%;
+  height: 34px;
+}
+
+#contextMenu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 2px;
+  font-size: 12px;
+}
+
+.powerGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.powerButton {
+  padding: 7px;
+  border: 1px solid #aebacd;
+  background: #e8edf5;
+  color: #172033;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.powerButton.active {
+  background: #277bc0;
+  color: white;
+}
+
+footer {
+  height: 46px;
+  background: #172438;
+  border-top: 1px solid #45536a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+footer button {
+  background: #293c56;
+  color: white;
+  border: 1px solid #60718b;
+  border-radius: 5px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+footer button:hover {
+  background: #365477;
+}
+
+#speechToggle.active {
+  background: #247d4c;
+}
+
+@media(max-width:500px) {
+  header h1 { font-size: 15px; }
+  #contextMenu { width: 255px; }
+  footer button { padding: 6px 8px; font-size: 11px; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>✳ STICK FRIEND — MAC EDITION</h1>
+  <span id="status">Starting Victim...</span>
+</header>
+
+<main id="stage">
+
+  <canvas id="scene"></canvas>
+
+  <div id="introCaption">A new Stick Friend is being created...</div>
+
+  <div id="speech"></div>
+  <div id="characterName">Victim</div>
+
+  <!-- RIGHT CLICK SETTINGS -->
+
+  <div id="contextMenu">
+
+    <h3 id="menuTitle">STICK FRIEND — Victim</h3>
+
+    <button class="menuButton" id="inspectButton">
+      🔍 Inspect / Settings
+    </button>
+
+    <button class="menuButton" id="renameButton">
+      ✏️ Rename Symbol
+    </button>
+
+    <button class="menuButton" id="chatButton">
+      💬 Text / Speech with it
+    </button>
+
+    <div class="menuSection">
+      <label class="menuLabel">BRAIN SETTINGS</label>
+      <select id="brainSelect">
+        <option value="none">No Brain</option>
+        <option value="regular" selected>Regular</option>
+        <option value="smart">Brain 3 — Smart (Local)</option>
+      </select>
+
+      <label class="menuLabel">PERSONALITY</label>
+      <select id="personalitySelect">
+        <option value="friendly">Friendly</option>
+        <option value="evil">Evil (Playful Rival)</option>
+      </select>
+
+      <label class="menuLabel">TEXT CAPITALIZATION</label>
+      <select id="textSelect">
+        <option value="sentence">Sentence case</option>
+        <option value="title">Every Word Capitalized</option>
+        <option value="upper">ALL CAPS</option>
+        <option value="lower">lowercase</option>
+      </select>
+
+      <label>
+        <input type="checkbox" id="voiceCheck">
+        Enable Text to Speech
+      </label>
+    </div>
+
+    <div class="menuSection">
+      <label class="menuLabel">RGB CHARACTER COLOR</label>
+      <input type="color" id="mainColor" value="#000000">
+
+      <label class="menuLabel">POWER MAIN COLOR</label>
+      <input type="color" id="powerColor" value="#ff9500">
+
+      <label class="menuLabel">POWER OUTLINE COLOR</label>
+      <input type="color" id="outlineColor" value="#ff0000">
+    </div>
+
+    <div class="menuSection">
+      <label class="menuLabel">POWER SETTINGS</label>
+      <div class="powerGrid">
+        <button class="powerButton" data-power="Speed">Speed</button>
+        <button class="powerButton" data-power="Jump">Jump</button>
+        <button class="powerButton" data-power="Glow">Glow</button>
+        <button class="powerButton" data-power="Shield">Shield</button>
+        <button class="powerButton" data-power="Sparkles">Sparkles</button>
+        <button class="powerButton" data-power="Wave">Wave</button>
+      </div>
+    </div>
+
+    <div class="menuSection">
+      <button class="menuButton" id="symbolButton">
+        Convert to Symbol
+      </button>
+
+      <button class="menuButton" id="pauseButton">
+        Pause Walking
+      </button>
+
+      <button class="menuButton" id="resetButton">
+        Restart Introduction
+      </button>
+
+      <button class="menuButton" id="closeMenu">
+        Close Menu
+      </button>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  <button id="speechToggle">Enable Voice</button>
+  <button id="centerButton">Bring Victim Back</button>
+  <button id="restartButton">Replay Introduction</button>
+</footer>
+
+<script>
+"use strict";
+
+// ========================================
+// STICK FRIEND — FIREFOX MAC EDITION
+// ========================================
+
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const stage = document.getElementById("stage");
+
+const menu = document.getElementById("contextMenu");
+const speechBox = document.getElementById("speech");
+const caption = document.getElementById("introCaption");
+
+const nameElement = document.getElementById("characterName");
+const statusElement = document.getElementById("status");
+
+// ========================================
+// DEFAULT CHARACTER
+// ========================================
+
+const saved = (() => {
+  try {
+    return JSON.parse(
+      localStorage.getItem("stickFriendSettings") || "null"
+    );
+  } catch {
+    return null;
+  }
+})();
+
+const buddy = {
+  name: saved?.name || "Victim",
+  color: saved?.color || "#000000",
+  powerColor: saved?.powerColor || "#ff9500",
+  outlineColor: saved?.outlineColor || "#ff0000",
+
+  brain: saved?.brain || "regular",
+  personality: saved?.personality || "friendly",
+  textStyle: saved?.textStyle || "sentence",
+
+  voice: saved?.voice === true,
+  powers: new Set(saved?.powers || []),
+
+  paused: false,
+  facingLeft: false,
+
+  x: 0,
+  y: 0,
+
+  velocity: 65,
+  phase: 0,
+
+  pointerX: -1000,
+  pointerY: -1000,
+
+  introStart: performance.now(),
+  introComplete: false,
+
+  bubble: "",
+  bubbleUntil: 0
+};
+
+function saveBuddy() {
+  try {
+    localStorage.setItem(
+      "stickFriendSettings",
+      JSON.stringify({
+        name: buddy.name,
+        color: buddy.color,
+        powerColor: buddy.powerColor,
+        outlineColor: buddy.outlineColor,
+        brain: buddy.brain,
+        personality: buddy.personality,
+        textStyle: buddy.textStyle,
+        voice: buddy.voice,
+        powers: [...buddy.powers]
+      })
+    );
+  } catch (error) {
+    console.warn("Settings could not be saved.", error);
+  }
+}
+
+// ========================================
+// CANVAS SIZE
+// ========================================
+
+let width = 0;
+let height = 0;
+
+function resizeCanvas() {
+  const rect = stage.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  width = rect.width;
+  height = rect.height;
+
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (buddy.x === 0) {
+    buddy.x = width / 2;
+  }
+
+  buddy.y = height - 36;
+}
+
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+// ========================================
+// INTRODUCTION DRAWING HELPERS
+// ========================================
+
+function clamp(value, min = 0, max = 1) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function ease(value) {
+  const p = clamp(value);
+  return p * p * (3 - 2 * p);
+}
+
+function progress(time, start, duration) {
+  return ease((time - start) / duration);
+}
+
+function line(x1, y1, x2, y2, amount, color, thickness) {
+  const p = clamp(amount);
+
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(
+    x1 + (x2 - x1) * p,
+    y1 + (y2 - y1) * p
+  );
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thickness;
+  ctx.lineCap = "round";
+  ctx.stroke();
+}
+
+// ========================================
+// CHARACTER INTRODUCTION
+// ========================================
+
+function drawCharacter(time) {
+  const cx = buddy.x;
+  const baseY = buddy.y;
+
+  const color = buddy.color;
+  const jump = buddy.powers.has("Jump")
+    ? Math.sin(buddy.phase * 2) * 5
+    : 0;
+
+  const headX = cx;
+  const headY = baseY - 175;
+  const radius = 18;
+
+  // INTRO STAGES
+
+  const headProgress = progress(time, 0, 1.1);
+  const bodyProgress = progress(time, 1.1, 0.9);
+  const armProgress = progress(time, 2.0, 1.2);
+  const legProgress = progress(time, 3.2, 1.4);
+
+  // ======================================
+  // POWER EFFECTS
+  // ======================================
+
+  if (time >= 4.6 && buddy.powers.has("Glow")) {
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 100, 65, 0, Math.PI * 2);
+    ctx.fillStyle = buddy.powerColor + "40";
+    ctx.fill();
+  }
+
+  if (time >= 4.6 && buddy.powers.has("Shield")) {
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY - 110, 58, 86, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = buddy.outlineColor;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // ======================================
+  // 1. HEAD — HOLLOW CIRCLE
+  // ======================================
+
+  if (headProgress > 0) {
+    ctx.beginPath();
+    ctx.arc(
+      headX,
+      headY - jump,
+      radius,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * headProgress
+    );
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  // ======================================
+  // 2. TORSO — NO NECK
+  // ======================================
+
+  if (bodyProgress > 0) {
+    // Starts directly at the bottom of the head.
+    line(
+      cx,
+      headY + radius - jump,
+      cx,
+      baseY - 70 - jump,
+      bodyProgress,
+      color,
+      7
+    );
+  }
+
+  // ======================================
+  // 3. ARMS — STRAIGHTENING
+  // ======================================
+
+  if (armProgress > 0) {
+    const shoulderY = baseY - 125 - jump;
+
+    const leftEnd = {
+      x: cx - 34,
+      y: baseY - 98 - jump
+    };
+
+    const rightEnd = {
+      x: cx + 34,
+      y: baseY - 98 - jump
+    };
+
+    const straighten = ease(armProgress);
+
+    [-1, 1].forEach(side => {
+      const end = side < 0 ? leftEnd : rightEnd;
+
+      const elbow = {
+        x: cx + side * (8 + 9 * straighten),
+        y: shoulderY + 8 + 10 * (1 - straighten)
+      };
+
+      line(
+        cx,
+        shoulderY,
+        elbow.x,
+        elbow.y,
+        armProgress,
+        color,
+        6
+      );
+
+      line(
+        elbow.x,
+        elbow.y,
+        end.x,
+        end.y,
+        armProgress,
+        color,
+        6
+      );
+    });
+  }
+
+  // ======================================
+  // 4. LEGS — STRAIGHTENING
+  // ======================================
+
+  if (legProgress > 0) {
+    const hipY = baseY - 70 - jump;
+    const straighten = ease(legProgress);
+
+    [-1, 1].forEach(side => {
+      const footX = cx + side * (30 + Math.sin(buddy.phase) * 5);
+      const footY = baseY - jump;
+
+      const knee = {
+        x: cx + side * (13 + 4 * straighten),
+        y: hipY + 25 + 5 * (1 - straighten)
+      };
+
+      line(
+        cx,
+        hipY,
+        knee.x,
+        knee.y,
+        legProgress,
+        color,
+        6
+      );
+
+      line(
+        knee.x,
+        knee.y,
+        footX,
+        footY,
+        legProgress,
+        color,
+        6
+      );
+    });
+  }
+
+  // ======================================
+  // 5. EYES
+  // ======================================
+
+  if (headProgress >= 0.99) {
+    [-7, 7].forEach(eye => {
+      ctx.beginPath();
+      ctx.arc(
+        headX + eye + buddy.lookX,
+        headY - jump,
+        2,
+        0,
+        Math.PI * 2
+      );
+
+      ctx.fillStyle = color;
+      ctx.fill();
+    });
+  }
+
+  // ======================================
+  // 6. SPARKLES AND WAVE
+  // ======================================
+
+  if (time >= 4.6 && buddy.powers.has("Sparkles")) {
+    ctx.font = "23px Arial";
+    ctx.fillStyle = buddy.powerColor;
+    ctx.fillText("✦", cx + 43, baseY - 140);
+    ctx.fillText("✧", cx - 48, baseY - 105);
+  }
+
+  if (time >= 4.6 && buddy.powers.has("Wave")) {
+    ctx.font = "17px Arial";
+    ctx.fillStyle = buddy.powerColor;
+    ctx.fillText("✋", cx + 37, baseY - 112);
+  }
+
+  // ======================================
+  // 7. CHARACTER NAME
+  // ======================================
+
+  if (time >= 6.9) {
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "center";
+    ctx.fillStyle = color;
+    ctx.fillText(buddy.name, cx, baseY + 21);
+  }
+}
+
+// ========================================
+// SIMULATED ANIMATOR INTRO
+// ========================================
+
+function drawFakeCursor(time) {
+  if (time < 4.6 || time > 7) return;
+
+  const p = ease((time - 4.6) / 0.9);
+
+  const x = width * 0.75 - p * width * 0.28;
+  const y = height * 0.65 - p * height * 0.15;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(1, 24);
+  ctx.lineTo(8, 18);
+  ctx.lineTo(14, 29);
+  ctx.lineTo(18, 27);
+  ctx.lineTo(12, 16);
+  ctx.lineTo(21, 14);
+  ctx.closePath();
+
+  ctx.fillStyle = "white";
+  ctx.strokeStyle = "black";
+  ctx.lineWidth = 2;
+
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawFakeMenu(time) {
+  if (time < 5.2 || time > 7.1) return;
+
+  const x = width * 0.67;
+  const y = height * 0.44;
+
+  ctx.fillStyle = "#f5f7fa";
+  ctx.strokeStyle = "#9ca9b8";
+  ctx.lineWidth = 1;
+
+  ctx.fillRect(x, y, 165, 77);
+  ctx.strokeRect(x, y, 165, 77);
+
+  ctx.font = "12px Arial";
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = "#263447";
+  ctx.fillText("Inspect / Settings", x + 10, y + 20);
+
+  if (time >= 5.9) {
+    ctx.fillStyle = "#277dc6";
+    ctx.fillRect(x + 4, y + 28, 157, 25);
+    ctx.fillStyle = "white";
+  } else {
+    ctx.fillStyle = "#263447";
+  }
+
+  ctx.fillText("Rename Symbol", x + 10, y + 45);
+
+  ctx.fillStyle = "#263447";
+  ctx.fillText("Text / Speech", x + 10, y + 68);
+}
+
+// ========================================
+// SPEECH BUBBLE
+// ========================================
+
+function say(text) {
+  switch (buddy.textStyle) {
+    case "sentence":
+      text = text.toLowerCase();
+      text = text.charAt(0).toUpperCase() + text.slice(1);
+      break;
+
+    case "title":
+      text = text.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      break;
+
+    case "upper":
+      text = text.toUpperCase();
+      break;
+
+    case "lower":
+      text = text.toLowerCase();
+      break;
+  }
+
+  speechBox.textContent = text;
+  speechBox.style.display = "block";
+
+  buddy.bubble = text;
+  buddy.bubbleUntil = performance.now() + 6000;
+
+  positionBubble();
+
+  if (buddy.voice && buddy.brain !== "none" &&
+      "speechSynthesis" in window) {
+
+    const message = new SpeechSynthesisUtterance(text);
+    window.speechSynthesis.speak(message);
+  }
+}
+
+function positionBubble() {
+  speechBox.style.left =
+    Math.max(4, Math.min(width - 235, buddy.x - 110)) + "px";
+
+  speechBox.style.top =
+    Math.max(4, buddy.y - 225) + "px";
+
+  nameElement.style.left = buddy.x + "px";
+  nameElement.style.top = (buddy.y + 18) + "px";
+}
+
+// ========================================
+// BRAIN RESPONSES
+// ========================================
+
+function respond(input) {
+  const text = input.toLowerCase();
+
+  if (buddy.brain === "none") {
+    return ["blorp", "qwep", "hmmq", "brrrp", "aaaaz"]
+      [Math.floor(Math.random() * 5)];
+  }
+
+  if (text.includes("hello") || text.includes("hi")) {
+    return "Hello! I'm " + buddy.name + ".";
+  }
+
+  if (text.includes("name")) {
+    return "My name is " + buddy.name + ".";
+  }
+
+  if (text.includes("power")) {
+    return buddy.powers.size
+      ? "My powers are " + [...buddy.powers].join(", ") + "."
+      : "I don't have powers yet.";
+  }
+
+  if (text.includes("dodge") && buddy.brain === "smart") {
+    return "Watch me dodge the pointer!";
+  }
+
+  if (buddy.brain === "smart") {
+    return "I heard you. Let's explore together.";
+  }
+
+  return "Okay! I'm ready to explore.";
+}
+
+// ========================================
+// MAIN DRAW LOOP
+// ========================================
+
+let lastFrame = performance.now();
+
+function render(now) {
+  const delta = Math.min((now - lastFrame) / 1000, 0.05);
+  lastFrame = now;
+
+  const elapsed = (now - buddy.introStart) / 1000;
+
+  ctx.clearRect(0, 0, width, height);
+
+  const introDone = elapsed >= 7.2;
+
+  if (!introDone) {
+    buddy.x = width / 2;
+    buddy.phase = elapsed * 2;
+
+    if (elapsed < 1.1) {
+      caption.textContent = "Drawing Victim's hollow head...";
+    } else if (elapsed < 2) {
+      caption.textContent = "Drawing the torso — no neck!";
+    } else if (elapsed < 3.2) {
+      caption.textContent = "Drawing and straightening the arms...";
+    } else if (elapsed < 4.6) {
+      caption.textContent = "Drawing and straightening the legs...";
+    } else if (elapsed < 5.2) {
+      caption.textContent = "The Animator is right-clicking...";
+    } else if (elapsed < 6.9) {
+      caption.textContent = "Selecting Rename Symbol...";
+    } else {
+      caption.textContent = "Meet Victim!";
     }
+
+    drawCharacter(elapsed);
+    drawFakeCursor(elapsed);
+    drawFakeMenu(elapsed);
+
+    if (elapsed < 5.2) {
+      statusElement.textContent = "Character creation...";
+    } else {
+      statusElement.textContent = "Introduction sequence...";
+    }
+
+  } else {
+
+    caption.style.display = "none";
+
+    buddy.introComplete = true;
+    statusElement.textContent = "Victim is alive! Right-click to inspect.";
+
+    if (!buddy.paused) {
+      moveBuddy(delta);
+      buddy.phase += delta * 8;
+    }
+
+    drawCharacter(8);
+
+    // Extra character decorations are drawn
+    // after the initial introduction.
+    if (buddy.powers.has("Glow")) {
+      ctx.beginPath();
+      ctx.arc(buddy.x, buddy.y - 115, 58, 0, Math.PI * 2);
+      ctx.strokeStyle = buddy.powerColor + "88";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+
+  if (now < buddy.bubbleUntil && buddy.bubble) {
+    positionBubble();
+  } else {
+    speechBox.style.display = "none";
+  }
+
+  requestAnimationFrame(render);
+}
+
+// ========================================
+// MOVEMENT
+// ========================================
+
+function moveBuddy(delta) {
+  const rect = stage.getBoundingClientRect();
+
+  const dx = buddy.pointerX - buddy.x;
+  const dy = buddy.pointerY - buddy.y;
+  const distance = Math.hypot(dx, dy);
+
+  const speed = buddy.powers.has("Speed") ? 170 : 85;
+
+  // Brain 3 reacts to the pointer only inside Firefox.
+  if (buddy.brain === "smart" && distance < 170) {
+    const direction = dx >= 0 ? 1 : -1;
+
+    if (buddy.personality === "friendly") {
+      buddy.velocity = -direction * speed;
+    } else if (distance > 100) {
+      buddy.velocity = direction * speed;
+    } else {
+      buddy.velocity = -direction * speed;
+    }
+  }
+
+  if (Math.abs(buddy.velocity) < 10) {
+    buddy.velocity = 65;
+  }
+
+  buddy.x += buddy.velocity * delta;
+
+  const margin = 60;
+
+  if (buddy.x < margin) {
+    buddy.x = margin;
+    buddy.velocity = Math.abs(speed);
+  }
+
+  if (buddy.x > rect.width - margin) {
+    buddy.x = rect.width - margin;
+    buddy.velocity = -Math.abs(speed);
+  }
+
+  buddy.facingLeft = buddy.velocity < 0;
+}
+
+stage.addEventListener("pointermove", event => {
+  const rect = stage.getBoundingClientRect();
+
+  buddy.pointerX = event.clientX - rect.left;
+  buddy.pointerY = event.clientY - rect.top;
+
+  const difference = buddy.pointerX - buddy.x;
+  buddy.lookX = Math.max(-3, Math.min(3, difference / 35));
+});
+
+buddy.lookX = 0;
+
+// ========================================
+// RIGHT-CLICK MENU
+// ========================================
+
+function openContextMenu(event) {
+  event.preventDefault();
+
+  const rect = stage.getBoundingClientRect();
+
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+
+  menu.classList.add("open");
+
+  const menuWidth = menu.offsetWidth;
+  const menuHeight = menu.offsetHeight;
+
+  menu.style.left = Math.max(
+    4,
+    Math.min(x, width - menuWidth - 4)
+  ) + "px";
+
+  menu.style.top = Math.max(
+    4,
+    Math.min(y, height - menuHeight - 4)
+  ) + "px";
+}
+
+stage.addEventListener("contextmenu", openContextMenu);
+
+document.getElementById("closeMenu").onclick = () => {
+  menu.classList.remove("open");
+};
+
+stage.addEventListener("pointerdown", event => {
+  if (!menu.contains(event.target) &&
+      event.button === 0) {
+    menu.classList.remove("open");
+  }
+});
+
+// ========================================
+// INSPECT
+// ========================================
+
+document.getElementById("inspectButton").onclick = () => {
+  alert(
+    "STICK FRIEND\n\n" +
+    "Name: " + buddy.name + "\n" +
+    "Brain: " + buddy.brain + "\n" +
+    "Personality: " + buddy.personality + "\n" +
+    "Main color: " + buddy.color + "\n" +
+    "Powers: " + [...buddy.powers].join(", ") + "\n" +
+    "Voice: " + (buddy.voice ? "Enabled" : "Disabled")
+  );
+};
+
+// ========================================
+// RENAME SYMBOL
+// ========================================
+
+document.getElementById("renameButton").onclick = renameCharacter;
+
+function renameCharacter() {
+  const result = prompt(
+    "Rename your Stick Friend:",
+    buddy.name
+  );
+
+  if (result !== null && result.trim()) {
+    buddy.name = result.trim().slice(0, 30);
+    saveBuddy();
+
+    nameElement.textContent = buddy.name;
+    document.getElementById("menuTitle").textContent =
+      "STICK FRIEND — " + buddy.name;
+
+    say("My name is " + buddy.name + ".");
+  }
+
+  menu.classList.remove("open");
+}
+
+// ========================================
+// CHAT
+// ========================================
+
+document.getElementById("chatButton").onclick = () => {
+  const message = prompt(
+    "Text / Speech with " + buddy.name + ":"
+  );
+
+  if (message && message.trim()) {
+    say(respond(message));
+  }
+
+  menu.classList.remove("open");
+};
+
+// ========================================
+// BRAINS
+// ========================================
+
+document.getElementById("brainSelect").value = buddy.brain;
+
+document.getElementById("brainSelect").onchange = event => {
+  buddy.brain = event.target.value;
+  saveBuddy();
+
+  say(
+    buddy.brain === "none"
+      ? "blorp hmmq"
+      : buddy.brain === "smart"
+        ? "Smart local brain enabled."
+        : "Regular brain enabled."
+  );
+};
+
+// ========================================
+// PERSONALITY
+// ========================================
+
+document.getElementById("personalitySelect").value =
+  buddy.personality;
+
+document.getElementById("personalitySelect").onchange = event => {
+  buddy.personality = event.target.value;
+  saveBuddy();
+
+  say(
+    buddy.personality === "friendly"
+      ? "Hello! Let's be friends."
+      : "Catch me if you can!"
+  );
+};
+
+// ========================================
+// TEXT STYLE
+// ========================================
+
+document.getElementById("textSelect").value = buddy.textStyle;
+
+document.getElementById("textSelect").onchange = event => {
+  buddy.textStyle = event.target.value;
+  saveBuddy();
+  say("My text settings have changed.");
+};
+
+// ========================================
+// VOICE
+// ========================================
+
+const voiceCheck = document.getElementById("voiceCheck");
+const voiceToggle = document.getElementById("speechToggle");
+
+voiceCheck.checked = buddy.voice;
+
+function updateVoice(value) {
+  buddy.voice = value;
+  voiceCheck.checked = value;
+
+  voiceToggle.textContent = value
+    ? "Disable Voice"
+    : "Enable Voice";
+
+  voiceToggle.classList.toggle("active", value);
+
+  saveBuddy();
+}
+
+voiceCheck.onchange = event => {
+  updateVoice(event.target.checked);
+  say(valueMessage(event.target.checked));
+};
+
+voiceToggle.onclick = () => {
+  updateVoice(!buddy.voice);
+  say(valueMessage(buddy.voice));
+};
+
+function valueMessage(enabled) {
+  return enabled
+    ? "Text to speech enabled."
+    : "Voice disabled. Text bubbles still work.";
+}
+
+updateVoice(buddy.voice);
+
+// ========================================
+// RGB COLORS
+// ========================================
+
+function attachColor(id, property) {
+  const input = document.getElementById(id);
+
+  input.value = buddy[property];
+
+  input.addEventListener("input", event => {
+    buddy[property] = event.target.value;
+    saveBuddy();
+  });
+}
+
+attachColor("mainColor", "color");
+attachColor("powerColor", "powerColor");
+attachColor("outlineColor", "outlineColor");
+
+// ========================================
+// POWERS
+// ========================================
+
+document.querySelectorAll("[data-power]").forEach(button => {
+  const power = button.dataset.power;
+
+  function updateButton() {
+    button.classList.toggle(
+      "active",
+      buddy.powers.has(power)
+    );
+  }
+
+  updateButton();
+
+  button.onclick = () => {
+    if (buddy.powers.has(power)) {
+      buddy.powers.delete(power);
+      say(power + " disabled.");
+    } else {
+      buddy.powers.add(power);
+      say(power + " enabled!");
+    }
+
+    updateButton();
+    saveBuddy();
+  };
+});
+
+// ========================================
+// SYMBOL STORAGE
+// ========================================
+
+document.getElementById("symbolButton").onclick = () => {
+  let symbols = [];
+
+  try {
+    symbols = JSON.parse(
+      localStorage.getItem("stickFriendSymbols") || "[]"
+    );
+  } catch {
+    symbols = [];
+  }
+
+  symbols.push({
+    name: buddy.name,
+    color: buddy.color,
+    brain: buddy.brain,
+    personality: buddy.personality,
+    powers: [...buddy.powers]
   });
 
-  window.loadFile(path.join(__dirname, "index.html"));
+  localStorage.setItem(
+    "stickFriendSymbols",
+    JSON.stringify(symbols)
+  );
+
+  say("I was saved as a symbol!");
+};
+
+// ========================================
+// PAUSE WALKING
+// ========================================
+
+document.getElementById("pauseButton").onclick = () => {
+  buddy.paused = !buddy.paused;
+
+  document.getElementById("pauseButton").textContent =
+    buddy.paused ? "Resume Walking" : "Pause Walking";
+
+  say(buddy.paused ? "I'm resting." : "Let's walk!");
+};
+
+function resetIntroduction() {
+  menu.classList.remove("open");
+  caption.style.display = "block";
+
+  buddy.introStart = performance.now();
+  buddy.introComplete = false;
+  buddy.paused = false;
+  buddy.name = "Victim";
+
+  buddy.velocity = 65;
+  buddy.x = width / 2;
+
+  nameElement.textContent = "Victim";
+  document.getElementById("menuTitle").textContent =
+    "STICK FRIEND — Victim";
+
+  saveBuddy();
 }
 
-app.whenReady().then(() => {
-  // STICK FRIEND Mac Edition only
-  if (process.platform !== "darwin") {
-    dialog.showErrorBox(
-      "Unsupported Computer",
-      "This version of STICK FRIEND is for Mac computers."
-    );
+document.getElementById("resetButton").onclick =
+  resetIntroduction;
 
-    app.quit();
-    return;
+document.getElementById("restartButton").onclick =
+  resetIntroduction;
+
+// ========================================
+// BRING VICTIM BACK
+// ========================================
+
+document.getElementById("centerButton").onclick = () => {
+  buddy.x = width / 2;
+  buddy.paused = false;
+  buddy.velocity = 65;
+
+  menu.classList.remove("open");
+  say("I'm back!");
+};
+
+// ========================================
+// INITIALIZE
+// ========================================
+
+buddy.x = width / 2;
+
+requestAnimationFrame(render);
+
+setTimeout(() => {
+  if (buddy.introComplete) {
+    say("Hi! I'm Victim.");
   }
+}, 7300);
 
-  // Get the actual macOS version
-  const macVersion = process.getSystemVersion();
+</script>
 
-  // Check minimum supported version
-  if (compareVersions(macVersion, MINIMUM_MAC_VERSION) < 0) {
-    dialog.showErrorBox(
-      "STICK FRIEND Update Required",
-      "STICK FRIEND requires macOS 10.15.8 or newer.\n\n" +
-      "Your current version: " + macVersion
-    );
-
-    app.quit();
-    return;
-  }
-
-  macIsCompatible = true;
-
-  // Compatible Mac: Start STICK FRIEND
-  createWindow();
-});
-
-app.on("activate", () => {
-  if (
-    macIsCompatible &&
-    BrowserWindow.getAllWindows().length === 0
-  ) {
-    createWindow();
-  }
-});
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
-
-import Cocoa
-import AVFoundation
-
-// ========================================
-// STICK FRIEND 2.0
-// Mac Desktop Companion
-// Minimum target: macOS 10.15
-// ========================================
-
-enum BrainMode: String, CaseIterable {
-    case none = "No Brain"
-    case regular = "Regular"
-    case smart = "Smart (Local)"
-}
-
-enum Personality: String, CaseIterable {
-    case friendly = "Friendly"
-    case evil = "Evil (Playful)"
-}
-
-enum TextStyle: String, CaseIterable {
-    case sentence = "Sentence Case"
-    case title = "Every Word Capitalized"
-    case upper = "ALL CAPS"
-    case lower = "lowercase"
-}
-
-// ========================================
-// COLOR UTILITIES
-// ========================================
-
-extension NSColor {
-
-    func hexValue() -> String {
-        let color = usingColorSpace(.deviceRGB) ?? .black
-
-        return String(
-            format: "#%02X%02X%02X",
-            Int(color.redComponent * 255),
-            Int(color.greenComponent * 255),
-            Int(color.blueComponent * 255)
-        )
-    }
-
-    static func fromHex(_ hex: String) -> NSColor? {
-        let clean = hex.replacingOccurrences(
-            of: "#",
-            with: ""
-        )
-
-        guard clean.count == 6,
-              let value = UInt64(clean, radix: 16) else {
-            return nil
-        }
-
-        return NSColor(
-            calibratedRed: CGFloat((value >> 16) & 255) / 255,
-            green: CGFloat((value >> 8) & 255) / 255,
-            blue: CGFloat(value & 255) / 255,
-            alpha: 1
-        )
-    }
-}
-
-// ========================================
-// APPLICATION CONTROLLER
-// ========================================
-
-@NSApplicationMain
-class AppDelegate: NSObject, NSApplicationDelegate {
-
-    var panel: NSPanel!
-    var figureView: StickFigureView!
-    var timer: Timer?
-
-    var characterName = "Victim"
-
-    var mainColor = NSColor.black
-    var powerColor = NSColor.orange
-    var outlineColor = NSColor.yellow
-
-    var brain = BrainMode.regular
-    var personality = Personality.friendly
-    var textStyle = TextStyle.sentence
-
-    var powers = Set<String>()
-
-    var voiceEnabled = false
-    var paused = false
-    var facingLeft = false
-
-    var bubble = "Hi! I'm Victim."
-    var bubbleExpiry = Date().addingTimeInterval(7)
-
-    var walkingPhase: CGFloat = 0
-    var eyeDirection: CGFloat = 0
-
-    var velocity = CGPoint(x: 65, y: 0)
-
-    var previousTime = Date()
-    var nextRandomMove = Date().addingTimeInterval(3)
-
-    let synthesizer = AVSpeechSynthesizer()
-
-    // ====================================
-    // START APPLICATION
-    // ====================================
-
-    func applicationDidFinishLaunching(
-        _ notification: Notification
-    ) {
-        NSApp.setActivationPolicy(.regular)
-
-        loadSettings()
-
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-
-        let compatible =
-            os.majorVersion > 10 ||
-            (os.majorVersion == 10 && os.minorVersion > 15) ||
-            (os.majorVersion == 10 &&
-             os.minorVersion == 15 &&
-             os.patchVersion >= 8)
-
-        if !compatible {
-            showError(
-                "STICK FRIEND requires macOS 10.15.8 or newer."
-            )
-            NSApp.terminate(nil)
-            return
-        }
-
-        createCharacter()
-
-        setBubble("Hi! I'm \(characterName).", duration: 8)
-
-        timer = Timer.scheduledTimer(
-            timeInterval: 1.0 / 30.0,
-            target: self,
-            selector: #selector(updateCharacter),
-            userInfo: nil,
-            repeats: true
-        )
-
-        if let timer = timer {
-            RunLoop.main.add(timer, forMode: .common)
-        }
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(
-        _ sender: NSApplication
-    ) -> Bool {
-        return false
-    }
-
-    func showError(_ text: String) {
-        let alert = NSAlert()
-        alert.messageText = "STICK FRIEND"
-        alert.informativeText = text
-        alert.runModal()
-    }
-
-    // ====================================
-    // CREATE DESKTOP CHARACTER
-    // ====================================
-
-    func createCharacter() {
-
-        let size = CGSize(width: 170, height: 250)
-
-        let screen = NSScreen.main?.visibleFrame ??
-            CGRect(x: 0, y: 0, width: 1200, height: 800)
-
-        panel = NSPanel(
-            contentRect: CGRect(
-                x: screen.midX - size.width / 2,
-                y: screen.minY + 60,
-                width: size.width,
-                height: size.height
-            ),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = .floating
-        panel.isMovableByWindowBackground = false
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-
-        panel.collectionBehavior = [
-            .canJoinAllSpaces,
-            .fullScreenAuxiliary
-        ]
-
-        figureView = StickFigureView(
-            frame: CGRect(
-                origin: .zero,
-                size: size
-            )
-        )
-
-        figureView.owner = self
-
-        panel.contentView = figureView
-
-        panel.orderFrontRegardless()
-    }
-
-    // ====================================
-    // SAVE AND RESTORE CHARACTER SETTINGS
-    // ====================================
-
-    func loadSettings() {
-
-        let defaults = UserDefaults.standard
-
-        characterName = defaults.string(
-            forKey: "sf.name"
-        ) ?? "Victim"
-
-        if let value = defaults.string(forKey: "sf.color"),
-           let color = NSColor.fromHex(value) {
-            mainColor = color
-        }
-
-        if let value = defaults.string(forKey: "sf.powerColor"),
-           let color = NSColor.fromHex(value) {
-            powerColor = color
-        }
-
-        if let value = defaults.string(forKey: "sf.outlineColor"),
-           let color = NSColor.fromHex(value) {
-            outlineColor = color
-        }
-
-        if let value = defaults.string(forKey: "sf.brain") {
-            brain = BrainMode(rawValue: value) ?? .regular
-        }
-
-        if let value = defaults.string(forKey: "sf.personality") {
-            personality =
-                Personality(rawValue: value) ?? .friendly
-        }
-
-        if let value = defaults.string(forKey: "sf.textStyle") {
-            textStyle =
-                TextStyle(rawValue: value) ?? .sentence
-        }
-
-        voiceEnabled = defaults.bool(forKey: "sf.voice")
-
-        powers = Set(
-            defaults.stringArray(forKey: "sf.powers") ?? []
-        )
-    }
-
-    func saveSettings() {
-
-        let defaults = UserDefaults.standard
-
-        defaults.set(characterName, forKey: "sf.name")
-        defaults.set(mainColor.hexValue(), forKey: "sf.color")
-        defaults.set(powerColor.hexValue(), forKey: "sf.powerColor")
-        defaults.set(outlineColor.hexValue(), forKey: "sf.outlineColor")
-
-        defaults.set(brain.rawValue, forKey: "sf.brain")
-        defaults.set(personality.rawValue, forKey: "sf.personality")
-        defaults.set(textStyle.rawValue, forKey: "sf.textStyle")
-
-        defaults.set(voiceEnabled, forKey: "sf.voice")
-        defaults.set(Array(powers), forKey: "sf.powers")
-    }
-
-    // ====================================
-    // TEXT FORMATTING
-    // ====================================
-
-    func formatText(_ text: String) -> String {
-
-        switch textStyle {
-
-        case .sentence:
-            let lower = text.lowercased()
-
-            guard let first = lower.first else {
-                return lower
-            }
-
-            return String(first).uppercased() +
-                lower.dropFirst()
-
-        case .title:
-            return text.lowercased().capitalized
-
-        case .upper:
-            return text.uppercased()
-
-        case .lower:
-            return text.lowercased()
-        }
-    }
-
-    func setBubble(
-        _ text: String,
-        duration: Double = 5
-    ) {
-
-        bubble = String(formatText(text).prefix(32))
-
-        bubbleExpiry = Date().addingTimeInterval(duration)
-
-        figureView?.needsDisplay = true
-
-        if voiceEnabled && brain != .none {
-            let utterance = AVSpeechUtterance(
-                string: bubble
-            )
-
-            synthesizer.speak(utterance)
-        }
-    }
-
-    // ====================================
-    // CHARACTER BRAIN
-    // ====================================
-
-    func reply(to input: String) -> String {
-
-        let words = input.lowercased()
-
-        switch brain {
-
-        case .none:
-
-            return [
-                "blorp",
-                "qwep",
-                "aaaaz",
-                "hmmq",
-                "brrrp"
-            ].randomElement()!
-
-        case .regular:
-
-            if words.contains("hello") ||
-               words.contains("hi") {
-                return "Hello! I'm \(characterName)."
-            }
-
-            if words.contains("name") {
-                return "My name is \(characterName)."
-            }
-
-            if words.contains("power") {
-                return powers.isEmpty
-                    ? "I don't have any powers yet."
-                    : "I have \(powers.sorted().joined(separator: ", "))."
-            }
-
-            return "Okay! I'm ready to explore."
-
-        case .smart:
-
-            if words.contains("hello") ||
-               words.contains("hi") {
-                return "Hello! What shall we explore?"
-            }
-
-            if words.contains("name") {
-                return "I'm \(characterName). Nice to meet you!"
-            }
-
-            if words.contains("dodge") ||
-               words.contains("cursor") {
-                return "Watch me dodge the pointer!"
-            }
-
-            if words.contains("power") {
-                return "My powers are \(powers.sorted().joined(separator: ", "))."
-            }
-
-            return "I heard you. Let's explore together."
-        }
-    }
-
-    // ====================================
-    // TEXT / SPEECH
-    // ====================================
-
-    @objc func chatWithCharacter() {
-
-        let alert = NSAlert()
-
-        alert.messageText =
-            "Text / Speech with \(characterName)"
-
-        alert.informativeText =
-            "Write something to your Stick Friend."
-
-        let input = NSTextField(
-            frame: CGRect(
-                x: 0,
-                y: 0,
-                width: 260,
-                height: 26
-            )
-        )
-
-        input.placeholderString = "Say something..."
-
-        alert.accessoryView = input
-
-        alert.addButton(withTitle: "Send")
-        alert.addButton(withTitle: "Cancel")
-
-        NSApp.activate(ignoringOtherApps: true)
-
-        if alert.runModal() == .alertFirstButtonReturn {
-
-            let text = input.stringValue.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-
-            if !text.isEmpty {
-                setBubble(reply(to: text), duration: 8)
-            }
-        }
-    }
-
-    // ====================================
-    // RIGHT CLICK SETTINGS MENU
-    // ====================================
-
-    func addAction(
-        _ menu: NSMenu,
-        _ title: String,
-        _ selector: Selector
-    ) {
-
-        let item = NSMenuItem(
-            title: title,
-            action: selector,
-            keyEquivalent: ""
-        )
-
-        item.target = self
-        menu.addItem(item)
-    }
-
-    func addSubmenu(
-        _ menu: NSMenu,
-        title: String,
-        options: [String],
-        selector: Selector,
-        selected: String? = nil,
-        checked: Set<String> = []
-    ) {
-
-        let parent = NSMenuItem(
-            title: title,
-            action: nil,
-            keyEquivalent: ""
-        )
-
-        let submenu = NSMenu(title: title)
-
-        for option in options {
-
-            let item = NSMenuItem(
-                title: option,
-                action: selector,
-                keyEquivalent: ""
-            )
-
-            item.target = self
-            item.representedObject = option
-
-            if selected == option ||
-                checked.contains(option) {
-                item.state = .on
-            }
-
-            submenu.addItem(item)
-        }
-
-        parent.submenu = submenu
-        menu.addItem(parent)
-    }
-
-    func showMenu(
-        _ event: NSEvent,
-        view: NSView
-    ) {
-
-        let menu = NSMenu()
-
-        addAction(
-            menu,
-            "Inspect / Settings...",
-            #selector(inspectCharacter)
-        )
-
-        addAction(
-            menu,
-            "Rename Character...",
-            #selector(renameCharacter)
-        )
-
-        addAction(
-            menu,
-            "Text / Speech with it...",
-            #selector(chatWithCharacter)
-        )
-
-        menu.addItem(NSMenuItem.separator())
-
-        addSubmenu(
-            menu,
-            title: "Brain Settings",
-            options: BrainMode.allCases.map { $0.rawValue },
-            selector: #selector(changeBrain(_:)),
-            selected: brain.rawValue
-        )
-
-        addSubmenu(
-            menu,
-            title: "Personality",
-            options: Personality.allCases.map { $0.rawValue },
-            selector: #selector(changePersonality(_:)),
-            selected: personality.rawValue
-        )
-
-        addSubmenu(
-            menu,
-            title: "Text Capitalization",
-            options: TextStyle.allCases.map { $0.rawValue },
-            selector: #selector(changeTextStyle(_:)),
-            selected: textStyle.rawValue
-        )
-
-        addAction(
-            menu,
-            voiceEnabled ? "Disable Voice" : "Enable Text to Speech",
-            #selector(toggleVoice)
-        )
-
-        menu.addItem(NSMenuItem.separator())
-
-        addSubmenu(
-            menu,
-            title: "Power Settings",
-            options: [
-                "Speed",
-                "Jump",
-                "Glow",
-                "Shield",
-                "Sparkles",
-                "Wave"
-            ],
-            selector: #selector(togglePower(_:)),
-            checked: powers
-        )
-
-        addAction(
-            menu,
-            "Change Main RGB Color...",
-            #selector(changeMainColor)
-        )
-
-        addAction(
-            menu,
-            "Change Power Color...",
-            #selector(changePowerColor)
-        )
-
-        addAction(
-            menu,
-            "Change Outline Color...",
-            #selector(changeOutlineColor)
-        )
-
-        menu.addItem(NSMenuItem.separator())
-
-        addAction(
-            menu,
-            "Convert to Symbol",
-            #selector(convertToSymbol)
-        )
-
-        addAction(
-            menu,
-            "Open a Mac App You Choose...",
-            #selector(openChosenApp)
-        )
-
-        addAction(
-            menu,
-            paused ? "Resume Walking" : "Pause Walking",
-            #selector(togglePause)
-        )
-
-        addAction(
-            menu,
-            "Flip Direction",
-            #selector(flipDirection)
-        )
-
-        addAction(
-            menu,
-            "Center Character",
-            #selector(centerCharacter)
-        )
-
-        addAction(
-            menu,
-            "Quit STICK FRIEND",
-            #selector(quitApplication)
-        )
-
-        NSMenu.popUpContextMenu(
-            menu,
-            with: event,
-            for: view
-        )
-    }
-
-    // ====================================
-    // RENAME
-    // ====================================
-
-    @objc func renameCharacter() {
-
-        let alert = NSAlert()
-
-        alert.messageText = "Rename Character"
-
-        let field = NSTextField(
-            frame: CGRect(
-                x: 0,
-                y: 0,
-                width: 250,
-                height: 26
-            )
-        )
-
-        field.stringValue = characterName
-
-        alert.accessoryView = field
-
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-
-        NSApp.activate(ignoringOtherApps: true)
-
-        if alert.runModal() == .alertFirstButtonReturn {
-
-            let value = field.stringValue.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-
-            if !value.isEmpty {
-
-                characterName = String(value.prefix(30))
-
-                saveSettings()
-
-                setBubble("My name is \(characterName).")
-            }
-        }
-    }
-
-    @objc func inspectCharacter() {
-
-        let alert = NSAlert()
-
-        alert.messageText = "Character Information"
-
-        alert.informativeText = """
-        Name: \(characterName)
-        Brain: \(brain.rawValue)
-        Personality: \(personality.rawValue)
-        Main color: \(mainColor.hexValue())
-        Powers: \(powers.sorted().joined(separator: ", "))
-        Voice: \(voiceEnabled ? "Enabled" : "Disabled")
-        """
-
-        alert.runModal()
-    }
-
-    // ====================================
-    // BRAIN SELECTION
-    // ====================================
-
-    @objc func changeBrain(_ item: NSMenuItem) {
-
-        guard let value = item.representedObject as? String,
-              let choice = BrainMode(rawValue: value)
-        else { return }
-
-        brain = choice
-
-        saveSettings()
-
-        switch choice {
-
-        case .none:
-            setBubble("hmmq blorp")
-
-        case .regular:
-            setBubble("I'm ready to explore!")
-
-        case .smart:
-            setBubble("Smart local behavior enabled.")
-        }
-    }
-
-    // ====================================
-    // PERSONALITY
-    // ====================================
-
-    @objc func changePersonality(_ item: NSMenuItem) {
-
-        guard let value = item.representedObject as? String,
-              let choice = Personality(rawValue: value)
-        else { return }
-
-        personality = choice
-
-        saveSettings()
-
-        if choice == .friendly {
-            setBubble("Hello! Let's be friends.")
-        } else {
-            setBubble("Catch me if you can!")
-        }
-    }
-
-    // ====================================
-    // TEXT STYLE
-    // ====================================
-
-    @objc func changeTextStyle(_ item: NSMenuItem) {
-
-        guard let value = item.representedObject as? String,
-              let choice = TextStyle(rawValue: value)
-        else { return }
-
-        textStyle = choice
-        saveSettings()
-
-        setBubble("My text style changed.")
-    }
-
-    // ====================================
-    // VOICE
-    // ====================================
-
-    @objc func toggleVoice() {
-
-        voiceEnabled.toggle()
-
-        saveSettings()
-
-        if voiceEnabled {
-            setBubble("Text to speech is enabled.")
-        } else {
-            synthesizer.stopSpeaking(at: .immediate)
-            setBubble("Text only mode enabled.")
-        }
-    }
-
-    // ====================================
-    // POWERS
-    // ====================================
-
-    @objc func togglePower(_ item: NSMenuItem) {
-
-        guard let power = item.representedObject as? String
-        else { return }
-
-        if powers.contains(power) {
-            powers.remove(power)
-            setBubble("\(power) disabled.")
-        } else {
-            powers.insert(power)
-            setBubble("\(power) enabled!")
-        }
-
-        saveSettings()
-
-        figureView.needsDisplay = true
-    }
-
-    // ====================================
-    // RGB COLOR PICKERS
-    // ====================================
-
-    func chooseColor(
-        title: String,
-        current: NSColor
-    ) -> NSColor? {
-
-        let alert = NSAlert()
-        alert.messageText = title
-
-        let well = NSColorWell(
-            frame: CGRect(
-                x: 0,
-                y: 0,
-                width: 220,
-                height: 40
-            )
-        )
-
-        well.color = current
-        alert.accessoryView = well
-
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-
-        NSApp.activate(ignoringOtherApps: true)
-
-        return alert.runModal() == .alertFirstButtonReturn
-            ? well.color : nil
-    }
-
-    @objc func changeMainColor() {
-
-        if let color = chooseColor(
-            title: "Main Character Color",
-            current: mainColor
-        ) {
-
-            mainColor = color
-            saveSettings()
-            figureView.needsDisplay = true
-        }
-    }
-
-    @objc func changePowerColor() {
-
-        if let color = chooseColor(
-            title: "Power Color",
-            current: powerColor
-        ) {
-
-            powerColor = color
-            saveSettings()
-            figureView.needsDisplay = true
-        }
-    }
-
-    @objc func changeOutlineColor() {
-
-        if let color = chooseColor(
-            title: "Power Outline Color",
-            current: outlineColor
-        ) {
-
-            outlineColor = color
-            saveSettings()
-            figureView.needsDisplay = true
-        }
-    }
-
-    // ====================================
-    // CONVERT TO SYMBOL
-    // ====================================
-
-    @objc func convertToSymbol() {
-
-        let symbol: [String: String] = [
-            "name": characterName,
-            "color": mainColor.hexValue(),
-            "brain": brain.rawValue,
-            "personality": personality.rawValue
-        ]
-
-        var symbols = UserDefaults.standard.array(
-            forKey: "sf.symbols"
-        ) as? [[String: String]] ?? []
-
-        symbols.append(symbol)
-
-        UserDefaults.standard.set(
-            symbols,
-            forKey: "sf.symbols"
-        )
-
-        setBubble("I was converted to a symbol!")
-    }
-
-    // ====================================
-    // OPEN EXPLICITLY CHOSEN MAC APP
-    // ====================================
-
-    @objc func openChosenApp() {
-
-        let picker = NSOpenPanel()
-
-        picker.title = "Choose a Mac Application"
-        picker.prompt = "Open Selected App"
-
-        picker.canChooseFiles = false
-        picker.canChooseDirectories = true
-
-        picker.treatsFilePackagesAsDirectories = false
-
-        NSApp.activate(ignoringOtherApps: true)
-
-        if picker.runModal() == .OK,
-           let url = picker.url {
-
-            if url.pathExtension.lowercased() == "app" {
-
-                if NSWorkspace.shared.open(url) {
-                    setBubble("Opening your chosen app.")
-                } else {
-                    setBubble("I couldn't open that app.")
-                }
-
-            } else {
-                showError("Please choose an application ending in .app.")
-            }
-        }
-    }
-
-    // ====================================
-    // WALKING
-    // ====================================
-
-    @objc func updateCharacter() {
-
-        let now = Date()
-
-        let delta = CGFloat(
-            min(now.timeIntervalSince(previousTime), 0.05)
-        )
-
-        previousTime = now
-
-        walkingPhase += delta * 9
-
-        if Date() >= bubbleExpiry {
-            bubble = ""
-        }
-
-        let mouse = NSEvent.mouseLocation
-
-        let dx = mouse.x - panel.frame.midX
-        let dy = mouse.y - panel.frame.midY
-
-        eyeDirection = max(-3, min(3, dx / 35))
-
-        // Brain 1: No Brain
-
-        if brain == .none && now >= nextRandomMove {
-
-            velocity = CGPoint(
-                x: CGFloat.random(in: -75...75),
-                y: CGFloat.random(in: -30...30)
-            )
-
-            nextRandomMove = now.addingTimeInterval(
-                Double.random(in: 2...5)
-            )
-        }
-
-        // Brain 3: Smart local behavior
-        // This is a programmed reaction, not a remote AI.
-
-        let distance = hypot(dx, dy)
-
-        if brain == .smart && distance < 170 {
-
-            let directionX: CGFloat = dx >= 0 ? 1 : -1
-            let directionY: CGFloat = dy >= 0 ? 1 : -1
-
-            if personality == .friendly {
-
-                velocity.x = -directionX * 80
-                velocity.y = -directionY * 30
-
-            } else if distance > 110 {
-
-                velocity.x = directionX * 80
-                velocity.y = directionY * 30
-
-            } else {
-
-                velocity.x = -directionX * 80
-                velocity.y = -directionY * 30
-            }
-        }
-
-        if !paused {
-
-            let speed: CGFloat =
-                powers.contains("Speed") ? 130 : 65
-
-            if brain != .none && abs(velocity.x) < 5 {
-                velocity.x = facingLeft ? -speed : speed
-            }
-
-            var newX =
-                panel.frame.origin.x + velocity.x * delta
-
-            var newY =
-                panel.frame.origin.y + velocity.y * delta
-
-            let activeScreen = panel.screen ?? NSScreen.main
-
-            guard let area = activeScreen?.visibleFrame
-            else { return }
-
-            let minimumX = area.minX
-            let maximumX = area.maxX - panel.frame.width
-
-            let minimumY = area.minY
-            let maximumY = area.maxY - panel.frame.height
-
-            if newX < minimumX {
-                newX = minimumX
-                velocity.x = abs(velocity.x)
-            }
-
-            if newX > maximumX {
-                newX = maximumX
-                velocity.x = -abs(velocity.x)
-            }
-
-            if newY < minimumY {
-                newY = minimumY
-                velocity.y = abs(velocity.y)
-            }
-
-            if newY > maximumY {
-                newY = maximumY
-                velocity.y = -abs(velocity.y)
-            }
-
-            if abs(velocity.x) > 1 {
-                facingLeft = velocity.x < 0
-            }
-
-            panel.setFrameOrigin(
-                CGPoint(x: newX, y: newY)
-            )
-        }
-
-        figureView.needsDisplay = true
-    }
-
-    // ====================================
-    // CHARACTER ACTIONS
-    // ====================================
-
-    func reactToClick() {
-        setBubble("Hi! I'm \(characterName).")
-    }
-
-    func flipDirection() {
-        facingLeft.toggle()
-        velocity.x = -velocity.x
-        figureView.needsDisplay = true
-    }
-
-    @objc func togglePause() {
-        paused.toggle()
-
-        setBubble(
-            paused ? "I'm resting." : "Let's walk!"
-        )
-    }
-
-    @objc func centerCharacter() {
-
-        guard let screen = NSScreen.main
-        else { return }
-
-        let area = screen.visibleFrame
-
-        panel.setFrameOrigin(
-            CGPoint(
-                x: area.midX - panel.frame.width / 2,
-                y: area.minY + 60
-            )
-        )
-
-        panel.orderFrontRegardless()
-
-        setBubble("I'm back!")
-    }
-
-    @objc func quitApplication() {
-        timer?.invalidate()
-        synthesizer.stopSpeaking(at: .immediate)
-        NSApp.terminate(nil)
-    }
-}
-
-// ========================================
-// ALAN BECKER STYLE STICK FIGURE
-// NO SEPARATE NECK
-// ========================================
-
-class StickFigureView: NSView {
-
-    weak var owner: AppDelegate?
-
-    override var isFlipped: Bool {
-        return true
-    }
-
-    func line(
-        _ from: CGPoint,
-        _ to: CGPoint,
-        color: NSColor,
-        width: CGFloat = 6
-    ) {
-
-        let path = NSBezierPath()
-
-        path.lineWidth = width
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-
-        path.move(to: from)
-        path.line(to: to)
-
-        color.setStroke()
-        path.stroke()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-
-        super.draw(dirtyRect)
-
-        guard let app = owner else { return }
-
-        let cx = bounds.midX
-
-        let color = app.mainColor
-
-        let phase = app.walkingPhase
-
-        let swing = sin(phase) * 9
-        let oppositeSwing = sin(phase + .pi) * 9
-
-        let jump: CGFloat =
-            app.powers.contains("Jump")
-                ? sin(phase * 1.8) * 5
-                : 0
-
-        let direction: CGFloat =
-            app.facingLeft ? -1 : 1
-
-        // --------------------------------
-        // 1. POWER EFFECTS BEHIND FIGURE
-        // --------------------------------
-
-        if app.powers.contains("Glow") {
-
-            let glow = NSBezierPath(
-                ovalIn: CGRect(
-                    x: cx - 55,
-                    y: 55,
-                    width: 110,
-                    height: 115
-                )
-            )
-
-            app.powerColor
-                .withAlphaComponent(0.25)
-                .setFill()
-
-            glow.fill()
-        }
-
-        if app.powers.contains("Shield") {
-
-            let shield = NSBezierPath(
-                ovalIn: CGRect(
-                    x: cx - 65,
-                    y: 38,
-                    width: 130,
-                    height: 176
-                )
-            )
-
-            shield.lineWidth = 3
-            app.outlineColor.setStroke()
-            shield.stroke()
-        }
-
-        // --------------------------------
-        // 2. STICK FIGURE BODY
-        // --------------------------------
-
-        // The torso begins directly at the
-        // bottom edge of the hollow head.
-        // There is NO separate neck segment.
-
-        let headCenterY: CGFloat = 63
-        let headRadius: CGFloat = 19
-
-        let headBottom = headCenterY + headRadius
-
-        let torsoStart = headBottom - 1
-        let torsoEnd: CGFloat = 155
-
-        // BODY
-
-        line(
-            CGPoint(x: cx, y: torsoStart - jump),
-            CGPoint(x: cx, y: torsoEnd - jump),
-            color: color,
-            width: 7
-        )
-
-        // ARMS: joined directly to upper body
-
-        let shoulderY: CGFloat = 105
-
-        line(
-            CGPoint(x: cx, y: shoulderY - jump),
-            CGPoint(
-                x: cx - direction * 30,
-                y: shoulderY + 24 + swing - jump
-            ),
-            color: color,
-            width: 6
-        )
-
-        line(
-            CGPoint(x: cx, y: shoulderY - jump),
-            CGPoint(
-                x: cx + direction * 30,
-                y: shoulderY + 24 + oppositeSwing - jump
-            ),
-            color: color,
-            width: 6
-        )
-
-        // LEGS: joined directly to lower body
-
-        line(
-            CGPoint(x: cx, y: torsoEnd - jump),
-            CGPoint(
-                x: cx - direction * 27 + swing,
-                y: 210 - jump
-            ),
-            color: color,
-            width: 6
-        )
-
-        line(
-            CGPoint(x: cx, y: torsoEnd - jump),
-            CGPoint(
-                x: cx + direction * 27 + oppositeSwing,
-                y: 210 - jump
-            ),
-            color: color,
-            width: 6
-        )
-
-        // --------------------------------
-        // 3. HOLLOW HEAD DRAWN LAST
-        // --------------------------------
-
-        // Drawing the head last covers the
-        // torso's connection point so it
-        // looks like a continuous stick figure.
-
-        let head = NSBezierPath(
-            ovalIn: CGRect(
-                x: cx - headRadius,
-                y: headCenterY - headRadius - jump,
-                width: headRadius * 2,
-                height: headRadius * 2
-            )
-        )
-
-        head.lineWidth = 6
-        color.setStroke()
-        head.stroke()
-
-        // --------------------------------
-        // 4. EYES
-        // --------------------------------
-
-        for eye in [-7.0, 7.0] {
-
-            let eyePath = NSBezierPath(
-                ovalIn: CGRect(
-                    x: cx + eye + app.eyeDirection - 2,
-                    y: headCenterY - 2 - jump,
-                    width: 4,
-                    height: 4
-                )
-            )
-
-            color.setFill()
-            eyePath.fill()
-        }
-
-        // --------------------------------
-        // 5. POWER DECORATIONS
-        // --------------------------------
-
-        if app.powers.contains("Sparkles") {
-
-            let text = NSAttributedString(
-                string: "✦",
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 22),
-                    .foregroundColor: app.powerColor
-                ]
-            )
-
-            text.draw(
-                at: CGPoint(x: cx + 37, y: 43)
-            )
-        }
-
-        if app.powers.contains("Wave") {
-
-            let wave = NSAttributedString(
-                string: "👋",
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 15)
-                ]
-            )
-
-            wave.draw(
-                at: CGPoint(x: cx + 30, y: 58)
-            )
-        }
-
-        // --------------------------------
-        // 6. CHARACTER NAME
-        // --------------------------------
-
-        let name = app.characterName as NSString
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.boldSystemFont(ofSize: 13),
-            .foregroundColor: color
-        ]
-
-        let nameSize = name.size(
-            withAttributes: attributes
-        )
-
-        name.draw(
-            at: CGPoint(
-                x: cx - nameSize.width / 2,
-                y: 225
-            ),
-            withAttributes: attributes
-        )
-
-        // --------------------------------
-        // 7. SPEECH BUBBLE
-        // --------------------------------
-
-        if Date() < app.bubbleExpiry &&
-           !app.bubble.isEmpty {
-
-            let text = app.bubble as NSString
-
-            let textAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: color
-            ]
-
-            let textSize = text.size(
-                withAttributes: textAttributes
-            )
-
-            let width = min(
-                max(textSize.width + 18, 65),
-                bounds.width - 8
-            )
-
-            let bubble = NSBezierPath(
-                roundedRect: CGRect(
-                    x: cx - width / 2,
-                    y: 5,
-                    width: width,
-                    height: 28
-                ),
-                xRadius: 8,
-                yRadius: 8
-            )
-
-            NSColor.white.setFill()
-            bubble.fill()
-
-            NSColor.gray
-                .withAlphaComponent(0.4)
-                .setStroke()
-
-            bubble.stroke()
-
-            text.draw(
-                at: CGPoint(
-                    x: cx - textSize.width / 2,
-                    y: 13
-                ),
-                withAttributes: textAttributes
-            )
-        }
-    }
-
-    // --------------------------------
-    // MOUSE CONTROLS
-    // --------------------------------
-
-    override func mouseDown(with event: NSEvent) {
-
-        if event.clickCount > 1 {
-            owner?.flipDirection()
-        } else {
-            owner?.reactToClick()
-        }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-
-        guard let owner = owner else { return }
-
-        let origin = owner.panel.frame.origin
-
-        owner.panel.setFrameOrigin(
-            CGPoint(
-                x: origin.x + event.deltaX,
-                y: origin.y - event.deltaY
-            )
-        )
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-
-        owner?.showMenu(
-            event,
-            view: self
-        )
-    }
-}
+</body>
+</html>
